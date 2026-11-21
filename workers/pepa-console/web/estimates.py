@@ -29,10 +29,10 @@ def cost_words(estimate):
 
 
 def estimate(app_name, command_name, flags):
-    """What a paid step will cost, as the worker's estimate plus "words", or None when the worker could not say."""
+    """What a paid step will cost, as the worker's estimate plus "words", or {"no_reply": why} when the worker could not say."""
     reply = jobs.json_reply(app_name, command_name, flags + ["--estimate"])
-    if reply is None:
-        return None
+    if "no_reply" in reply:
+        return reply
     reply["words"] = cost_words(reply)
     if "paid_upto" in reply:
         reply["paid_words"] = dollars_words(reply["paid_upto"]).replace("about", "at most")

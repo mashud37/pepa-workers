@@ -74,7 +74,8 @@ def search(wanted, page):
 
     Returns:
         dict with "results", "total", "page" and "pages", and "failed", True when pepa-read gave no
-        answer, as it does for a query it cannot read or when there is no search index yet.
+        answer, as it does for a query it cannot read or when there is no search index yet, with
+        "why" in plain words.
     """
     query = wanted["q"]
     for field in SEARCH_FIELDS:
@@ -85,8 +86,8 @@ def search(wanted, page):
         flags = flags + ["--author", wanted["author"].replace('"', "")]
     flags = flags + ["--", query.strip()]
     reply = jobs.json_reply("pepa-read", "search", flags)
-    if reply is None:
-        return {"results": [], "total": 0, "page": page, "pages": 0, "failed": True}
+    if "no_reply" in reply:
+        return {"results": [], "total": 0, "page": page, "pages": 0, "failed": True, "why": reply["no_reply"]}
     results = []
     for found in reply["results"]:
         stem = documents.paper_stem(found["text_path"] or found["sum_path"])
@@ -172,19 +173,23 @@ def saved_text(name):
 
 
 def document_estimate(path):
-    """The embedding a text needs, worded, or None when pepa-review could not say."""
+    """The embedding a text needs, worded, or {"no_reply": why} when pepa-review could not say."""
     reply = jobs.json_reply("pepa-review", "similar", ["--input", str(path), "--estimate"])
-    if reply is None:
-        return None
+    if "no_reply" in reply:
+        return reply
     return {"pieces": reply["pieces"], "words": estimates.cost_words(reply)}
 
 
 def find_document(path):
-    """Have pepa-review find the papers closest to a text, and return the name of the file it kept them in, or None when it gave no answer."""
+    """Have pepa-review find the papers closest to a text.
+
+    Returns:
+        {"saved": the file it kept them in}, or {"no_reply": why} when it gave no answer.
+    """
     reply = jobs.json_reply("pepa-review", "similar", ["--input", str(path), "--json"])
-    if reply is None:
-        return None
-    return reply["saved"]
+    if "no_reply" in reply:
+        return reply
+    return {"saved": reply["saved"]}
 
 
 def finds_folder():

@@ -293,9 +293,9 @@ def library_estimate():
         found["pepa-sum"] = jobs.json_reply("pepa-sum", "summarize", ["--estimate", "--more", str(sum_more)], extra)
         if only_file is not None:
             only_file.unlink(missing_ok=True)
-    for app_name, estimate in found.items():
-        if estimate is None:
-            return jsonify({"error": f"{app_name} could not estimate this run."}), 500
+    for estimate in found.values():
+        if "no_reply" in estimate:
+            return jsonify({"error": estimate["no_reply"]}), 500
     if found.get("pepa-sum"):
         found["pepa-sum"]["more"] = sum_more
     return jsonify(found)
@@ -314,8 +314,8 @@ def library_batches():
         found = jobs.json_reply("pepa-sum", "batches", flags)
     finally:
         BATCH_CHECK.release()
-    if found is None:
-        return jsonify({"error": "pepa-sum could not check its batches."}), 500
+    if "no_reply" in found:
+        return jsonify({"error": f"The batches could not be checked. {found['no_reply']}"}), 500
     tickets = [batches.card_row(ticket) for ticket in found["tickets"]]
     return render_template("_batches.html", tickets=tickets)
 

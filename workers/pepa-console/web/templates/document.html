@@ -51,7 +51,7 @@
 </nav>
 <div class="card start">
   <p class="title">{{ text }}</p>
-  {% if estimate %}
+  {% if estimate and not estimate.no_reply %}
   <p class="supporting">Compared in {{ estimate.pieces }} piece{% if estimate.pieces != 1 %}s{% endif %}. {{ estimate.words }}</p>
   <form class="form-actions" method="post" action="{{ url_for('explore.document_find') }}">
     <input type="hidden" name="token" value="{{ token }}">
@@ -60,7 +60,7 @@
     <button class="filled">Find papers</button>
   </form>
   {% else %}
-  <p class="supporting">pepa-review could not estimate this text. Run <strong>similar</strong> on its app page to see why.</p>
+  <p class="supporting">pepa-review could not estimate this text.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>similar</strong> on its app page to see why.</p>
   {% endif %}
 </div>
 {% else %}

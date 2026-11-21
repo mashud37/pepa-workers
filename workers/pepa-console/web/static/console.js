@@ -226,8 +226,15 @@ document.addEventListener("click", async function (event) {
     clearTicks();
     return;
   }
-  const response = await fetch(button.dataset.url);
-  for (const name of (await response.json()).names) {
+  let names;
+  try {
+    const response = await fetch(button.dataset.url);
+    names = (await response.json()).names;
+  } catch (error) {
+    showMessage("The console did not answer, so nothing was ticked. Reload the page and try again.");
+    return;
+  }
+  for (const name of names) {
     ticked.add(name);
   }
   saveTicks();
@@ -790,7 +797,9 @@ function pickNote(data) {
 function closeRun(panel) {
   const body = new FormData();
   body.append("token", panel.querySelector('input[name="token"]').value);
-  fetch(panel.querySelector("[data-run-close]").dataset.runClose, {method: "POST", body: body});
+  fetch(panel.querySelector("[data-run-close]").dataset.runClose, {method: "POST", body: body}).catch(function () {
+    showMessage("The console did not answer, so this run may show again after a reload.");
+  });
   const runWindow = panel.closest(".run-window");
   panel.remove();
   if (runWindow) {
@@ -1172,6 +1181,7 @@ async function countUp(element) {
 // ---- Batches at Anthropic ----
 
 const BATCH_CHECK_MS = 5 * 60 * 1000;
+const BUSY = 409;
 const batchesBox = document.getElementById("batches");
 
 async function loadBatches(body) {
@@ -1181,7 +1191,11 @@ async function loadBatches(body) {
   const options = body ? {method: "POST", body: body} : {};
   try {
     const response = await fetch(batchesBox.dataset.batchesUrl, options);
+    if (response.status === BUSY) {
+      return;
+    }
     if (!response.ok) {
+      showBatchesProblem((await response.json()).error);
       return;
     }
     const before = batchesBox.querySelectorAll('[data-batch-state="collected"]').length;
@@ -1191,8 +1205,23 @@ async function loadBatches(body) {
       refreshCounts();
     }
   } catch (error) {
-    return;
+    showBatchesProblem("The console did not answer.");
   }
+}
+
+function showBatchesProblem(text) {
+  const card = document.createElement("div");
+  card.className = "card batch-card";
+  const words = document.createElement("p");
+  words.className = "supporting";
+  words.textContent = text;
+  const check = document.createElement("button");
+  check.className = "text";
+  check.type = "button";
+  check.dataset.batchCheck = "";
+  check.textContent = "Check now";
+  card.append(words, check);
+  batchesBox.replaceChildren(card);
 }
 
 if (batchesBox) {
@@ -1235,7 +1264,7 @@ async function refreshCounts() {
       }
     }
   } catch (error) {
-    return;
+    showMessage("The counts could not be brought up to date. Reload the page to see them.");
   }
 }
 
@@ -1248,6 +1277,7 @@ async function keepRegionFresh(region) {
       const response = await fetch(window.location.href);
       page = new DOMParser().parseFromString(await response.text(), "text/html");
     } catch (error) {
+      showMessage("This page stopped updating. Reload it to see the latest.");
       return;
     }
     const fresh = page.querySelector("[data-region]");

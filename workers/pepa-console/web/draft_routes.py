@@ -144,8 +144,8 @@ def patterns_new():
 @bp.route("/draft/patterns", methods=["POST"])
 def patterns_run():
     estimate = drafting.patterns_estimate()
-    if estimate is None:
-        flash("pepa-plan could not say what learning the structures costs.")
+    if "no_reply" in estimate:
+        flash(f"pepa-plan could not say what learning the structures costs. {estimate['no_reply']}")
         return redirect(url_for("draft.structures_page"))
     try:
         drafting.start_patterns(estimate["dollars"])

@@ -11,7 +11,7 @@
 <div class="card start">
   <p class="title">Learn how papers in your library are built</p>
   <p class="supporting">pepa-plan labels the move each paragraph makes in your summarised papers, then finds the shapes they share and how each part usually unfolds. Papers it has read before are not read again.</p>
-  {% if estimate %}
+  {% if estimate and not estimate.no_reply %}
   <p class="supporting">{{ estimate.words }}</p>
   <form class="form-actions" method="post">
     <input type="hidden" name="token" value="{{ token }}">
@@ -19,7 +19,7 @@
     <button class="filled">Learn the structures</button>
   </form>
   {% else %}
-  <p class="supporting">pepa-plan could not estimate this. Run <strong>abstract</strong> on its <a href="{{ url_for('console.app_page', name='pepa-plan') }}">app page</a> to see why.</p>
+  <p class="supporting">pepa-plan could not estimate this.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>abstract</strong> on its <a href="{{ url_for('console.app_page', name='pepa-plan') }}">app page</a> to see why.</p>
   {% endif %}
 </div>
 {% endblock %}

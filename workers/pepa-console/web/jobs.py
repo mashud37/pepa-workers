@@ -34,6 +34,7 @@ CONTINUABLE = [
 
 STOP_WAIT_SECONDS = 5
 ESTIMATE_SECONDS = 120
+STATUS_SYMBOLS = "✗⚠·▶✓ "
 SECONDS_PER_MINUTE = 60
 CLOCK_FORMAT = "%H:%M"
 DAY_FORMAT = "%d %b, %H:%M"
@@ -322,7 +323,11 @@ def running_count():
 
 
 def json_reply(app_name, command_name, flags, extra_environment=None):
-    """Run a command that prints one JSON line and stops soon after, and return what it printed, or None."""
+    """Run a command that prints one JSON line and stops soon after, and return what it printed.
+
+    Returns:
+        the printed dict, or {"no_reply": why} in plain words when the command gave none.
+    """
     app = get_app(app_name)
     argv = build_argv(get_command(app_name, command_name), flags)
     environment = job_environment(app_name)
@@ -330,11 +335,15 @@ def json_reply(app_name, command_name, flags, extra_environment=None):
     try:
         done = subprocess.run(argv, cwd=str(app.path), env=environment, capture_output=True, text=True, encoding="utf-8", timeout=ESTIMATE_SECONDS)
     except subprocess.TimeoutExpired:
-        return None
+        return {"no_reply": f"{app_name} did not answer within {ESTIMATE_SECONDS // 60} minutes."}
     for line in reversed(done.stdout.splitlines()):
         if line.startswith("{"):
             return json.loads(line)
-    return None
+    for line in reversed(done.stderr.splitlines()):
+        said = line.strip().lstrip(STATUS_SYMBOLS).strip()
+        if said:
+            return {"no_reply": f"{app_name}: {said}"}
+    return {"no_reply": f"{app_name} stopped without an answer (exit code {done.returncode})."}
 
 
 def latest_job(app_name, command_name):
@@ -446,7 +455,7 @@ def cost_question(step, extra):
     if not approved:
         return None
     estimate = json_reply(step["app"], step["command"], ["--estimate"], extra)
-    if estimate is None:
+    if "no_reply" in estimate:
         return None
     cost = estimate["cost"][estimate["auto"]]
     if cost is None or cost <= float(approved):

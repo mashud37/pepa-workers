@@ -32,7 +32,7 @@
 {% elif found and found.failed %}
 <div class="empty">
   <h2>This search did not run</h2>
-  <p class="supporting">Plain words work best.</p>
+  <p class="supporting">{{ found.why }} Plain words work best.</p>
 </div>
 {% elif found %}
 <div class="list-head">

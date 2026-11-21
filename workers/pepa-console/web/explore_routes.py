@@ -275,10 +275,10 @@ def document_find():
     if path is None:
         abort(404)
     kept = explore.find_document(path)
-    if kept is None:
-        flash("pepa-review gave no answer. Run similar on its app page to see why.")
+    if "no_reply" in kept:
+        flash(kept["no_reply"])
         return redirect(url_for("explore.document_page", text=path.name))
-    return redirect(url_for("explore.document_page", find=kept))
+    return redirect(url_for("explore.document_page", find=kept["saved"]))
 
 
 # ---- Reviews ----

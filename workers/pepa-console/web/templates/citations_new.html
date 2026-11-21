@@ -18,11 +18,11 @@
     <a class="button text" href="{{ url_for('explore.citations_page') }}">Cancel</a>
     <button class="filled">Search by title</button>
   </form>
-  {% elif estimate %}
+  {% elif estimate and not estimate.no_reply %}
   <p class="supporting">Every paper is already looked up.</p>
   <div class="form-actions"><a class="button text" href="{{ url_for('explore.citations_page') }}">Back to Citations</a></div>
   {% else %}
-  <p class="supporting">pepa-review could not count the papers. Run <strong>biblio</strong> with <strong>fetch</strong> on its <a href="{{ url_for('console.app_page', name='pepa-review') }}">app page</a> to see why.</p>
+  <p class="supporting">pepa-review could not count the papers.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>biblio</strong> with <strong>fetch</strong> on its <a href="{{ url_for('console.app_page', name='pepa-review') }}">app page</a> to see why.</p>
   {% endif %}
 </div>
 {% endblock %}

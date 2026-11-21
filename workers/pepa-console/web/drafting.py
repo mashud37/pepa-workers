@@ -287,10 +287,10 @@ def structure_library():
 
 
 def patterns_estimate():
-    """What learning the field's structures would cost, worded, or None when pepa-plan could not say."""
+    """What learning the field's structures would cost, worded, or {"no_reply": why} when pepa-plan could not say."""
     reply = jobs.json_reply("pepa-plan", "abstract", ["--estimate"])
-    if reply is None:
-        return None
+    if "no_reply" in reply:
+        return reply
     mode = reply["auto"]
     labelling = reply["cost"][mode]
     if labelling is None or reply["blueprints"] is None:

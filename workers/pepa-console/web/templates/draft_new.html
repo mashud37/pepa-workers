@@ -18,7 +18,7 @@
   {% if action == "gaps" %}<p class="supporting">Checked against: {{ papers }}.</p>{% endif %}
   {% if action == "draft" %}<p class="supporting">Each paragraph goes into the section its move belongs to, such as Introduction or Methods.</p>{% endif %}
   {% endif %}
-  {% if estimate %}
+  {% if estimate and not estimate.no_reply %}
   <p class="supporting">{{ estimate.words }}</p>
   <form class="form-actions" method="post" data-forget-kept="draft/{{ action }}">
     <input type="hidden" name="token" value="{{ token }}">
@@ -27,7 +27,7 @@
     <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
   </form>
   {% else %}
-  <p class="supporting">{{ info.app }} could not estimate this. Run <strong>{{ info.command }}</strong> on its <a href="{{ url_for('console.app_page', name=info.app) }}">app page</a> to see why.</p>
+  <p class="supporting">{{ info.app }} could not estimate this.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>{{ info.command }}</strong> on its <a href="{{ url_for('console.app_page', name=info.app) }}">app page</a> to see why.</p>
   {% endif %}
 </div>
 {% endblock %}

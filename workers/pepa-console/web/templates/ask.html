@@ -18,7 +18,7 @@
       </select>
     </label>
   </div>
-  {% if estimate %}<p class="meta">Each question: {{ estimate.words }}</p>{% endif %}
+  {% if estimate and not estimate.no_reply %}<p class="meta">Each question: {{ estimate.words }}</p>{% elif estimate %}<p class="meta">{{ estimate.no_reply }}</p>{% endif %}
   <div class="form-actions"><button class="filled">Ask</button></div>
 </form>
 {% endif %}
