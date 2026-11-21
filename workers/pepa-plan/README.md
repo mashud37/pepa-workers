@@ -39,6 +39,6 @@ another provider, and put an idea file into `input/`.
 | Learn how each section unfolds paragraph by paragraph | `python manage.py blueprint` |
 | Outline an idea | `python manage.py outline` |
 | Create or list hand-written templates | `python manage.py template` |
-| Check a draft's argument against a template | `python manage.py review` |
+| Check a text's argument against a template | `python manage.py review` |
 | Show the configuration | `python manage.py config` |
 | Check dependencies | `python manage.py install` |

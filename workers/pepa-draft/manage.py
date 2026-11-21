@@ -63,11 +63,11 @@ _HANDLERS = {
 
 
 def main():
-    parser = argparse.ArgumentParser(prog=config.COMMAND, description="pepa-draft: academic manuscript drafting")
+    parser = argparse.ArgumentParser(prog=config.COMMAND, description="pepa-draft: see how an outline reads in prose")
     parser.add_argument("--no-input", action="store_true", help="Never ask a question: each one takes its default answer")
     sub = parser.add_subparsers(dest="command")
 
-    dr = sub.add_parser("draft", help="Write a full manuscript draft")
+    dr = sub.add_parser("draft", help="Sketch a paper in prose from an outline")
     dr.add_argument("--review", default=None, metavar="FILE")
     dr.add_argument("--plan", default=None, metavar="FILE")
     dr.add_argument("--sections", default=None, metavar="FILE")
@@ -75,11 +75,11 @@ def main():
     dr.add_argument("--no-retrieval", action="store_true")
     dr.add_argument("--no-style", action="store_true")
     dr.add_argument("--style-profile", default=None, metavar="PROFILE")
-    dr.add_argument("--accept-sections", action="store_true", help="Draft with the outline's sections as its move labels place them, without asking")
-    dr.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the draft in output/ (default: from the time)")
-    dr.add_argument("--estimate", action="store_true", help="Print the most the draft can cost as JSON, and stop")
+    dr.add_argument("--accept-sections", action="store_true", help="Sketch with the outline's sections as its move labels place them, without asking")
+    dr.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the sketch in output/ (default: from the time)")
+    dr.add_argument("--estimate", action="store_true", help="Print the most the sketch can cost as JSON, and stop")
 
-    sc = sub.add_parser("sections", help="Assign plan paragraphs to manuscript sections")
+    sc = sub.add_parser("sections", help="Assign outline paragraphs to sections")
     sc.add_argument("--plan", default=None, metavar="FILE")
     sc.add_argument("--reset", action="store_true")
 

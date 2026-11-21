@@ -16,6 +16,8 @@ TIMEOUT_SECONDS = 600
 RETRIES = 4
 NO_KEY = "no-key"
 CLOUD_RUN_HOST = ".run.app"
+# Ollama's own port: a model it serves thinks before answering unless asked not to, which on a laptop's processor takes minutes.
+OLLAMA_PORT = ":11434"
 SIGN_IN_SECONDS = 1800
 
 _lock = threading.Lock()
@@ -66,6 +68,13 @@ def cloud_run_headers(base_url):
         return {"X-Serverless-Authorization": f"Bearer {_sign_in['token']}"}
 
 
+def thinking_off(base_url):
+    """The request field that turns thinking off on an Ollama server, or nothing for any other server, which may not know it."""
+    if OLLAMA_PORT in base_url:
+        return {"reasoning_effort": "none"}
+    return {}
+
+
 def drop_thinking(text):
     """Remove the reasoning some open models write between think tags before their answer; nothing is left when it never finished thinking."""
     answer = text.strip()
@@ -94,6 +103,7 @@ def _send(client, connection, model, messages, max_tokens):
                 messages=messages,
                 max_tokens=max_tokens,
                 extra_headers=cloud_run_headers(connection["base_url"]),
+                extra_body=thinking_off(connection["base_url"]),
                 temperature=TEMPERATURE,
             )
     except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
@@ -102,6 +112,8 @@ def _send(client, connection, model, messages, max_tokens):
         if "context" in str(error).lower():
             raise RuntimeError(f"prompt too long for the model's context: {error}")
         raise SystemExit(f"LLM server refused the request: {error}")
+    except (openai.AuthenticationError, openai.PermissionDeniedError):
+        raise SystemExit("The model server refused the API key: it may have expired or been revoked. Add a new key and run again.")
     except openai.APIStatusError as error:
         raise SystemExit(f"LLM server error {error.status_code}: {error}")
     choice = reply.choices[0]

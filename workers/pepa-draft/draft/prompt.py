@@ -1,8 +1,9 @@
 """Prompt templates for section drafting."""
 
 SYSTEM_DRAFT = """\
-You are an academic writing assistant producing prose for a peer-reviewed manuscript.
-Write in a clear, formal, but direct scholarly register. Follow these rules:
+You are an academic writing assistant sketching how an outline could read as scholarly prose,
+so the author can see their idea on the page and test it. Write in a clear, direct scholarly
+register. Follow these rules:
 
 - Use plain, precise language. Prefer short words over long ones (use instead of utilize, \
 show instead of demonstrate, help instead of facilitate).
@@ -16,7 +17,7 @@ show instead of demonstrate, help instead of facilitate).
 """
 
 STYLE_PREAMBLE = """\
-The following are example paragraphs written by the author of this manuscript.
+The following are example paragraphs written by the author.
 Match their voice, sentence rhythm, and vocabulary choices:
 
 {examples}
@@ -34,7 +35,7 @@ Integrate insights and citations as appropriate (do not quote verbatim):
 """
 
 SECTION_PROMPT = """\
-Write the {section_label} section of an academic manuscript.
+Sketch the {section_label} section of an academic paper.
 
 {review_context}
 

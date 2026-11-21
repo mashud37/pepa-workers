@@ -74,7 +74,7 @@ def run(plan_items: list, assignment: dict, review_parsed: dict, opts: dict = No
     run_opts["targets"] = word_targets
     review_text = full_prose(review_parsed)
 
-    ui.step("Manuscript draft: step plan")
+    ui.step("Sketch: step plan")
     to_write = 0
     for s in SECTIONS:
         section_items = items_for_section(s["key"], assignment, plan_items)

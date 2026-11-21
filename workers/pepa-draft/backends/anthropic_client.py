@@ -6,6 +6,8 @@ import time
 import config
 
 _RETRYABLE = (429, 500, 502, 503, 529)
+_REFUSED_KEY = (401, 403)
+REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or been revoked. Add a new key and run again."
 DEFAULT_MAX_TOKENS = 4000
 
 # Older models do not think unless asked. Newer ones think before they answer, spending the same
@@ -74,6 +76,8 @@ def _send_with_retries(client, model, system, messages, max_tokens):
             if status in _RETRYABLE and attempt < 2:
                 time.sleep(2 ** attempt)
                 continue
+            if status in _REFUSED_KEY:
+                raise SystemExit(REFUSED_KEY_MESSAGE)
             raise SystemExit(f"Anthropic API error {status}: {getattr(e, 'message', e)}")
         except anthropic.APIConnectionError as e:
             if attempt < 2:

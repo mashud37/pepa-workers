@@ -127,9 +127,9 @@ def run(options=None):
         from draft.costs import draft_estimate
         print(json.dumps(draft_estimate(plan_items, assignment, review_parsed)))
         return
-    ui.header("pepa-draft: draft manuscript")
-    ui.info(f"review: {loaded['review_path'].name}")
-    ui.info(f"plan:   {loaded['plan_path'].name}")
+    ui.header("pepa-draft: sketch")
+    ui.info(f"notes:   {loaded['review_path'].name}")
+    ui.info(f"outline: {loaded['plan_path'].name}")
 
     from draft.template import targets
     word_targets = targets()
