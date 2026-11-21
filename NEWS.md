@@ -1,3 +1,22 @@
+# pepa-workers 0.5.0 (unreleased)
+
+* Explore: search the papers, map them into themes, ask questions of them, find those closest to a
+  text of your own, gather notes on what the papers say about your points, see the most cited
+  papers, and keep literature lists.
+* Ideas: outline an idea, sketch it in prose, get feedback on a text's argument, check a text for
+  papers it misses, and see how papers in the library are structured.
+* Citations are looked up free first: a paper's own DOI, your Zotero library, then Crossref.
+* A model answer that reaches its length limit is continued rather than cut off.
+* A refused or expired API key is reported in plain words.
+* pepa-prep keeps every document whole in a complete folder, front matter and left-out pages
+  included and marked by what they are; the chapter files the other workers read leave them out.
+* pepa-prep finds more books' chapters: an outline's parts with their chapters, contents that run
+  onto a second page, and roman-numbered parts.
+* Stopping a run while a book is prepared again keeps its earlier text.
+* pepa-sum works with a model on this computer through Ollama.
+* pepa-review shows what building its index costs before it runs.
+* Every worker also runs as `python -m pepa_workers` followed by its name.
+
 # pepa-workers 0.3.2 (unreleased)
 
 * The console's Library run opens in its own window: the whole run, the current step's progress and
