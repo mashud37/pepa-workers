@@ -2,13 +2,17 @@
 import re
 from pathlib import Path
 
-_ITEM_RE = re.compile(r"^(\d+)\.\s+\[([A-Z_\-–\u2014 ]+)\]\s*[:\u2014\-–]?\s*(.+)$")
+_ITEM_RE = re.compile(r"^(\d+)\.\s+\[([^\]]+)\]\s*[:\u2014\-–]?\s*(.+)$")
 
 MOVE_TO_SECTION = {
     "HOOK_PROBLEM": "introduction",
+    "BACKGROUND": "introduction",
     "GAP": "introduction",
     "THESIS_AIM": "introduction",
+    "CONTRIBUTION_PREVIEW": "introduction",
+    "ROADMAP": "introduction",
     "OVERVIEW": "introduction",
+    "LIT_POSITIONING": "literature_review",
     "THEORY_CONCEPT": "literature_review",
     "THEORY_FRAMEWORK": "literature_review",
     "LITERATURE_REVIEW": "literature_review",
@@ -24,11 +28,11 @@ MOVE_TO_SECTION = {
     "METHOD": "methods",
     "DATA_COLLECTION": "methods",
     "DATA_ANALYSIS": "methods",
+    "DATA_SETTING": "methods",
     "ANALYSIS_FINDING": "findings",
     "FINDING": "findings",
     "RESULT": "findings",
     "DATA_RESULT": "findings",
-    "DATA_SETTING": "findings",
     "INTERPRETATION": "discussion",
     "INTERPRETATION_THEORY": "discussion",
     "IMPLICATION": "discussion",

@@ -2,6 +2,13 @@
 """
 import json
 
+MOVE_VOCABULARY = (
+    "HOOK_PROBLEM, BACKGROUND, GAP, THESIS_AIM, CONTRIBUTION_PREVIEW, ROADMAP, "
+    "LIT_POSITIONING, THEORY_CONCEPT, METHOD, DATA_SETTING, ANALYSIS_FINDING, "
+    "INTERPRETATION, COUNTERPOINT_LIMITATION, IMPLICATION, FUTURE_WORK, CONCLUSION"
+)
+MOVE_RULE = f"MOVE is one label from this list, written exactly as given: {MOVE_VOCABULARY}.\n"
+
 
 def moves_system():
     return (
@@ -12,14 +19,9 @@ def moves_system():
 
 
 def moves_prompt(sentences):
-    vocab = (
-        "HOOK_PROBLEM, BACKGROUND, GAP, THESIS_AIM, CONTRIBUTION_PREVIEW, ROADMAP, "
-        "LIT_POSITIONING, THEORY_CONCEPT, METHOD, DATA_SETTING, ANALYSIS_FINDING, "
-        "INTERPRETATION, COUNTERPOINT_LIMITATION, IMPLICATION, FUTURE_WORK, CONCLUSION"
-    )
     numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sentences, 1))
     return (
-        f"Vocabulary (use exactly as written): {vocab}\n\n"
+        f"Vocabulary (use exactly as written): {MOVE_VOCABULARY}\n\n"
         f"Paragraphs:\n{numbered}\n\n"
         "For each paragraph, output one line: '<number>. <MOVE_LABEL>'. "
         "Use only labels from the vocabulary. Output nothing else."
@@ -142,6 +144,7 @@ def outline_prompt(idea, literature, skeleton, structure=None, blueprint=None):
             "Write the plan grouped under the same section headings. Under each heading, "
             "number the paragraphs and for each write:\n"
             "  <N>. [MOVE]: <the specific point this paragraph makes>\n"
+            + MOVE_RULE
             + lit_note
             + "Be specific about arguments, not just topics. Output the structured plan only."
         )
@@ -151,7 +154,8 @@ def outline_prompt(idea, literature, skeleton, structure=None, blueprint=None):
         f"{skel_block}\n\n"
         "Write a numbered paragraph-by-paragraph plan. For each paragraph:\n"
         "  <N>. [MOVE]: <the specific point this paragraph makes>\n"
-        "Follow the template's stage sequence. "
+        + MOVE_RULE
+        + "Follow the template's stage sequence. "
         + lit_note
         + "Be specific about arguments, not just topics. Output the numbered list only."
     )
@@ -171,7 +175,9 @@ def refine_prompt(outline, feedback):
         f"FEEDBACK:\n{feedback}\n\n"
         "Apply the feedback and return the full revised outline. "
         "Keep every paragraph on its own numbered line in the format: "
-        "'<N>. [MOVE]: <point>'. Output the revised outline only."
+        "'<N>. [MOVE]: <point>'. "
+        + MOVE_RULE
+        + "Output the revised outline only."
     )
 
 

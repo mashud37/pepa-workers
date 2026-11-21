@@ -77,10 +77,13 @@ def run(options=None):
 
 
 def outline_estimate(sent, feedback):
-    """The most an outline costs: the call that writes it from the prompt `sent`, and one more to follow the feedback."""
-    calls = [{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}]
+    """The most an outline costs: the call that writes it from the prompt `sent`, one more to follow the
+    feedback, and after each a call that replaces tags that are not move labels."""
+    repair = {"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN, "output_tokens": OUTLINE_TOKENS}
+    calls = [{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}, repair]
     if feedback:
         calls.append({"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN + len(feedback), "output_tokens": OUTLINE_TOKENS})
+        calls.append(repair)
     return costs.estimate(calls)
 
 
@@ -95,7 +98,8 @@ def revise(options):
     outline_text = path.read_text(encoding="utf-8")
     if options.get("only_estimate"):
         sent = prompt.refine_system() + prompt.refine_prompt(outline_text, feedback)
-        print(json.dumps(costs.estimate([{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}])))
+        repair = {"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN, "output_tokens": OUTLINE_TOKENS}
+        print(json.dumps(costs.estimate([{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}, repair])))
         return 0
     ui.header("Revise an outline")
     items.stage(f"Revising {path.name}")
