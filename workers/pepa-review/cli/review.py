@@ -1,5 +1,5 @@
-"""Assemble a literature review from works chosen by map browsing, keyword search, or a
-stem list, then draft or synthesise them into sections.
+"""Gather literature notes on a set of points from works chosen by map browsing, keyword search, or a
+stem list, following the points or the threads the works share.
 """
 import json
 import os
@@ -49,7 +49,7 @@ def review_estimate(outline_file, list_file, structure):
 
 
 def run(options):
-    """Assemble a literature review and write it to output/.
+    """Gather literature notes and write them to output/.
 
     Args:
         options: "outline_file", "auto", "list_file", "structure", "only_estimate" and "output_name", as manage.py parses them.
@@ -61,7 +61,7 @@ def run(options):
     if options["only_estimate"]:
         print(json.dumps(review_estimate(outline_file, list_file, structure or "synthesise")))
         return
-    ui.header("Literature review")
+    ui.header("Literature notes")
     items.stage("Choosing the papers")
 
     sp = progress.StepSpinner("scanning corpus")
@@ -310,8 +310,8 @@ def _draft_follow(outline, selected, debate_block):
     briefs = _format_briefs(selected)
     if debate_block:
         briefs = debate_block + briefs
-    items.stage("Writing the review")
-    sp = progress.StepSpinner("drafting review (following outline)")
+    items.stage("Writing the notes")
+    sp = progress.StepSpinner("writing notes (following your points)")
     sp.start()
     try:
         text = llm.complete(prompts.review_system(),
@@ -325,9 +325,9 @@ def _draft_follow(outline, selected, debate_block):
 
 
 def _draft_synthesise(outline, selected, debates):
-    ui.step("Synthesising review")
-    ui.info("  · 1/2  Plan structure")
-    ui.info("  · 2/2  Draft sections in parallel")
+    ui.step("Gathering notes by thread")
+    ui.info("  · 1/2  Plan the threads")
+    ui.info("  · 2/2  Write each thread in parallel")
 
     terms = _candidate_terms(selected)
     items.stage("Planning the sections")

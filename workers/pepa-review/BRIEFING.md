@@ -1,7 +1,7 @@
 # BRIEFING: build the `pepa-review` repo
 
 You (a Sonnet agent) are scaffolding a new personal-scale Python CLI package, **`pepa-review`**, at
-`C:\Users\andreas\OneDrive\Development\pepa-review` (this folder). It is a **downstream consumer of
+`C:\Users\asche\OneDrive\Development\pepa-review` (this folder). It is a **downstream consumer of
 `pepa-sum`**: `pepa-sum` already turns academic PDFs into three Markdown documents per paper, and
 **~426 papers are already processed** in `../pepa-sum/output/`. `pepa-review` turns that corpus into
 a research tool.

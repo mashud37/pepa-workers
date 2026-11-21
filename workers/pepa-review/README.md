@@ -1,20 +1,20 @@
 # pepa-review
 
-Works with the literature pepa-sum has summarised: assemble a literature review from an outline,
-find works a draft is missing, ask questions of the literature, map how a field clusters into
+Works with the literature pepa-sum has summarised: gather notes on what the literature says about a set of points,
+find works a text is missing, ask questions of the literature, map how a field clusters into
 themes, and look papers up on OpenAlex for their citations. Only the model, embedding, OpenAlex and
 Crossref calls leave the machine.
 
 ## How it works
 
 Every summary is embedded into a local index. Each task retrieves the closest works by meaning and
-by keyword, and Claude writes the review, explains each gap, or answers the question. The map
+by keyword, and Claude writes the notes, explains each gap, or answers the question. The map
 groups all works into thematic threads and names each one.
 
 ```mermaid
 flowchart LR
     SUM[/"pepa-sum summaries"/] --> IDX[("index")]
-    IN[/"outline or draft"/] --> TASK["review, gaps,<br/>ask, map"]
+    IN[/"points or text"/] --> TASK["review, gaps,<br/>ask, map"]
     IDX --> TASK
     TASK --> OUT[("output/ reports .md")]
 ```
@@ -35,8 +35,8 @@ providers there with `backend` and `embed_provider`.
 | Action | Command |
 |---|---|
 | Build or update the index | `python manage.py index` |
-| Assemble a literature review from an outline | `python manage.py review` |
-| Find works a draft is missing | `python manage.py gaps` |
+| Gather literature notes on a set of points | `python manage.py review` |
+| Find works a text is missing | `python manage.py gaps` |
 | Find the indexed papers closest to a text | `python manage.py similar --input FILE` |
 | Ask questions of the literature | `python manage.py explore` |
 | Answer one question about the literature | `python manage.py ask --question TEXT` |

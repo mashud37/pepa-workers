@@ -5,29 +5,30 @@ MAX_CLUSTER_WORKS = 20
 
 def review_system():
     return (
-        "You are a scholarly research assistant assembling an academic literature review. "
-        "Write in a formal, analytical style. Synthesise arguments across sources rather than "
+        "You are a research assistant helping a scholar explore what their library says about the "
+        "points they are thinking through. Write notes to think with, not a finished literature "
+        "review: clear, analytical prose that synthesises arguments across sources rather than "
         "summarising them one by one. Cite works inline as (AuthorLastname Year-or-keyword). "
-        "Be substantive: show where works agree, diverge, and complement each other."
+        "Show where works agree, diverge, and complement each other, and what stays open."
     )
 
 
 def review_prompt(outline, briefs_text):
     return (
-        f"USER OUTLINE AND ARGUMENTS:\n{outline}\n\n"
+        f"THE SCHOLAR'S POINTS:\n{outline}\n\n"
         f"SELECTED WORKS (sum_ briefs):\n{briefs_text}\n\n"
-        "Follow the outline's structure: treat each numbered point, heading, or paragraph "
-        "marker in the outline as its own section with its own `##` heading. Do not collapse "
-        "them into a single section. Under each, synthesise the works that bear on that point, "
-        "showing agreements, divergences, and gaps, and cite every claim inline. End with a "
-        "short synthesis paragraph tying the sections together. Give each section about 250 to "
-        "400 words and the closing synthesis about 150, so the whole review is finished."
+        "Follow the points in order: treat each numbered point, heading, or paragraph marker "
+        "as its own part with its own `##` heading. Do not collapse them into a single part. "
+        "Under each, set out what the works say about that point, where they agree and differ, "
+        "and what remains open, citing every claim inline. End with a short paragraph on what "
+        "the points add up to and which works to read first. Give each part about 250 to 400 "
+        "words and the closing paragraph about 150, so the notes are complete."
     )
 
 
 def review_plan_system():
     return (
-        "You are a scholarly research assistant planning the structure of a literature review. "
+        "You are a research assistant planning notes on a body of scholarly work. "
         "You identify the key terms and the genuine tensions running through a body of work, "
         "then organise them into a small number of overarching sections. Be specific and draw "
         "directly on the works provided."
@@ -41,7 +42,7 @@ def review_plan_prompt(outline, briefs_text, terms, n_min, n_max):
         f"SELECTED WORKS (sum_ briefs):\n{briefs_text}\n\n"
         f"{terms_block}"
         f"First name the key terms and the central tensions in this literature. Then map them "
-        f"into {n_min} to {n_max} overarching sections that together structure a review answering "
+        f"into {n_min} to {n_max} overarching sections that together structure notes answering "
         f"the prompt. Use exactly this format:\n\n"
         f"**Key terms and tensions:**\n"
         f"- [term or tension, one line each, 4 to 7 items]\n\n"
@@ -54,10 +55,10 @@ def review_plan_prompt(outline, briefs_text, terms, n_min, n_max):
 
 def review_section_system():
     return (
-        "You are a scholarly research assistant drafting one section of an academic literature "
-        "review. Write in a formal, analytical style. Synthesise the works rather than "
-        "summarising them one by one; show where they agree, diverge, and complement each other. "
-        "Cite works inline as (AuthorLastname Year-or-keyword)."
+        "You are a research assistant writing one part of a scholar's notes on the literature, "
+        "to think with rather than to publish. Write clear, analytical prose. Synthesise the "
+        "works rather than summarising them one by one; show where they agree, diverge, and "
+        "complement each other. Cite works inline as (AuthorLastname Year-or-keyword)."
     )
 
 
@@ -68,8 +69,8 @@ def review_section_prompt(title, covers, briefs_text, debate_block=""):
         f"{covers_block}"
         f"WORKS FOR THIS SECTION (sum_ briefs):\n{briefs_text}\n\n"
         f"{debate_block}"
-        f"Draft this section as 1 to 3 connected paragraphs, about 300 to 600 words in all, under a `## {title}` heading. "
-        f"Advance an argument; do not list works. Cite every claim inline."
+        f"Write this part as 1 to 3 connected paragraphs, about 300 to 600 words in all, under a `## {title}` heading. "
+        f"Trace the line of argument across the works; do not list them. Cite every claim inline."
     )
 
 

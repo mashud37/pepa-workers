@@ -27,18 +27,18 @@ def _build_parser():
     parser.add_argument("--no-input", action="store_true", help="Never ask a question: each one takes its default answer")
     sub = parser.add_subparsers(dest="command")
 
-    r = sub.add_parser("review", help="Assemble a literature review")
-    r.add_argument("--input", default=None, metavar="FILE", help="Path to outline file (default: pick from input/ or editor)")
+    r = sub.add_parser("review", help="Gather notes on what the literature says about your points")
+    r.add_argument("--input", default=None, metavar="FILE", help="Path to a file of your points (default: pick from input/ or editor)")
     r.add_argument("--auto", action="store_true", help="Auto-select works by similarity instead of prompting")
     r.add_argument("--list", default=None, metavar="FILE", help="Path to a stem list (e.g. exported from pepa-reader) to select works from")
-    r.add_argument("--structure", default=None, choices=["follow", "synthesise"], help="Follow the outline, or synthesise sections from the works (default: ask)")
-    r.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the review in output/ (default: from the outline and the time)")
+    r.add_argument("--structure", default=None, choices=["follow", "synthesise"], help="Follow your points, or find the threads in the works (default: ask)")
+    r.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the notes in output/ (default: from the points file and the time)")
     r.add_argument("--estimate", action="store_true", help="Print the cost as JSON, and stop")
 
-    g = sub.add_parser("gaps", help="Gap-check a draft against the corpus")
-    g.add_argument("--input", default=None, metavar="FILE", help="Path to draft file (default: pick from input/)")
+    g = sub.add_parser("gaps", help="Find what a text does not yet engage in the corpus")
+    g.add_argument("--input", default=None, metavar="FILE", help="Path to the text (default: pick from input/)")
     g.add_argument("--list", default=None, metavar="FILE", help="Check only against the papers in this literature list")
-    g.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the report in output/ (default: from the draft and the time)")
+    g.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the report in output/ (default: from the text and the time)")
     g.add_argument("--estimate", action="store_true", help="Print the most the check can cost as JSON, and stop")
 
     e = sub.add_parser("explore", help="Interactive discovery over the corpus")
@@ -67,6 +67,7 @@ def _build_parser():
 
     ix = sub.add_parser("index", help="Build/refresh the embedding index")
     ix.add_argument("--force", action="store_true", help="Rebuild from scratch")
+    ix.add_argument("--estimate", action="store_true", help="Print the papers to embed, the tokens and the cost as JSON, and stop")
 
     cf = sub.add_parser("config", help="Show effective configuration")
     cf.add_argument("--json", action="store_true", help="Print the settings as one JSON line")
@@ -119,7 +120,7 @@ def main():
         thread_map.run(map_file=args.map, thread=args.thread, only_estimate=args.estimate)
     elif args.command == "index":
         from cli import index_cmd
-        index_cmd.run(force=args.force)
+        index_cmd.run(force=args.force, only_estimate=args.estimate)
     elif args.command == "config":
         from cli import show_config
         show_config.run(as_json=args.json)

@@ -20,21 +20,19 @@ RELATED_ROWS_AT_ONCE = 1000
 VECTORS_FILE = config.INDEX_FILE.with_name(config.INDEX_FILE.stem + "_vectors.npy")
 
 
-def build_index(force=False, progress_cb=None, status_cb=None):
+def build_index(force=False, progress_cb=None, status_cb=None, done_cb=None):
     """Embed all sum_ briefs and persist to data/index.json.
 
     Skips papers already in the index unless force=True. Calls
-    progress_cb(i, total, label) per paper and status_cb(msg) at phase changes.
+    progress_cb(i, total, label) before each paper, done_cb(label) after it,
+    and status_cb(msg) at phase changes.
 
     Returns:
         dict with keys "n_records" (total records now in the index) and
         "model_used" (the "provider/model_string" the index was built with).
     """
     existing = load_index() or {}
-    existing_bases = {r["base"] for r in existing.get("records", [])}
-
-    all_works = work_list()
-    to_index = all_works if force else [w for w in all_works if w["base"] not in existing_bases]
+    to_index = works_to_index(force)
 
     if not to_index:
         if existing.get("records") and not VECTORS_FILE.exists():
@@ -49,7 +47,7 @@ def build_index(force=False, progress_cb=None, status_cb=None):
     base_records = [] if force else list(existing.get("records", []))
     base_vectors = [] if force else list(existing.get("vectors", []))
 
-    embedded = _embed_new_works(to_index, base_records, base_vectors, progress_cb)
+    embedded = _embed_new_works(to_index, base_records, base_vectors, progress_cb, done_cb)
     new_records = embedded["records"]
     new_vectors = embedded["vectors"]
     model = embedded["model"]
@@ -73,6 +71,21 @@ def build_index(force=False, progress_cb=None, status_cb=None):
         status_cb("finding related papers")
     write_related(records, vectors)
     return {"n_records": len(records), "model_used": model}
+
+
+def works_to_index(force=False):
+    """The works an index build embeds: every work with force, else only those not yet in the index."""
+    existing = load_index() or {}
+    existing_bases = {record["base"] for record in existing.get("records", [])}
+    all_works = work_list()
+    if force:
+        return all_works
+    return [work for work in all_works if work["base"] not in existing_bases]
+
+
+def brief_text(work):
+    """The text of one work's brief that the index embeds."""
+    return _brief_text(parse_sum(work["sum_path"]))
 
 
 def write_related(records, vectors):
@@ -100,7 +113,7 @@ def write_related(records, vectors):
     RELATED_FILE.write_text(json.dumps(related), encoding="utf-8")
 
 
-def _embed_new_works(to_index, base_records, base_vectors, progress_cb):
+def _embed_new_works(to_index, base_records, base_vectors, progress_cb, done_cb):
     """Embed each work not yet in the index, checkpointing along the way.
 
     Returns:
@@ -130,6 +143,8 @@ def _embed_new_works(to_index, base_records, base_vectors, progress_cb):
             "literature":     parsed.get("literature", ""),
         })
         new_vectors.append(vecs[0])
+        if done_cb:
+            done_cb(work["authors"])
 
         if (i + 1) % _CHECKPOINT_EVERY == 0:
             _write_index(base_records + new_records, base_vectors + new_vectors, model)

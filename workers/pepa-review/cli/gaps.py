@@ -56,8 +56,8 @@ def run(options):
     if options["only_estimate"]:
         print(json.dumps(gaps_estimate(draft_text)))
         return
-    ui.header("Gap-check a draft")
-    ui.ok(f"draft: {Path(draft_path).name} ({len(draft_text)} chars)")
+    ui.header("Check a text for gaps")
+    ui.ok(f"text: {Path(draft_path).name} ({len(draft_text)} chars)")
 
     sp = progress.StepSpinner("scanning corpus")
     sp.start()
@@ -72,7 +72,7 @@ def run(options):
         ui.info(f"checking against the {len(wanted)} papers in {Path(options['list_file']).stem}")
 
     sections = _split_sections(draft_text)
-    ui.info(f"{len(sections)} sections to check")
+    ui.info(f"{len(sections)} section(s) to check")
 
     _map_sections_to_candidates(sections, cited_bases, wanted)
 
@@ -165,11 +165,15 @@ def _suggest(section):
     name = section["heading"] or section["text"][:SECTION_NAME_CHARS]
     items.announce("start", name)
     context = (f"{section['heading']}\n\n" if section["heading"] else "") + section["text"]
-    response = llm.complete(
-        prompts.gaps_section_system(),
-        prompts.gaps_section_prompt(context[:3000], _briefs(section["candidates"]), section["terms"]),
-        max_tokens=1200,
-    )
+    try:
+        response = llm.complete(
+            prompts.gaps_section_system(),
+            prompts.gaps_section_prompt(context[:3000], _briefs(section["candidates"]), section["terms"]),
+            max_tokens=1200,
+        )
+    except SystemExit as error:
+        items.announce("failed", name, str(error))
+        raise
     items.announce("ok", name)
     return _parse_suggestions(response)
 

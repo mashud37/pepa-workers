@@ -20,9 +20,9 @@ def _gaps():
 
 
 _ACTIONS = [
-    ("Literature review",     "assemble a review from selected works",
+    ("Literature notes",      "what the works say about each of your points",
      _review),
-    ("Gap-check a draft",     "find missed/underused works in your draft",
+    ("Check a text for gaps", "find works your text does not yet engage",
      _gaps),
     ("Explore literature",    "interactive discovery over the corpus",
      lambda: _run("explore")),

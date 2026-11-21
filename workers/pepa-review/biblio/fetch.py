@@ -16,6 +16,8 @@ from corpus.metadata import work_list
 # OpenAlex list price for one title search; lookups by DOI and Crossref searches are free.
 SEARCH_DOLLARS = 0.001
 CITATIONS_FILE = config.DATA_DIR / "citations.json"
+# pepa-prep's folder of whole documents, beside its chapter files, front matter included.
+COMPLETE_FOLDER = "complete"
 NOT_FOUND_FILE = config.DATA_DIR / "not_found.json"
 # How a work was found, as stored in biblio.db, and how the run log words it.
 SOURCE_NAMES = {
@@ -70,8 +72,11 @@ def works_to_fetch(force):
 
 
 def text_paths(work):
-    """The prepared text a work's own DOI is read from: the paper, or a book's first chapter."""
+    """The prepared text a work's own DOI is read from: its complete file, which keeps the copyright page, then the paper or a book's first chapter."""
     paths = []
+    whole = config.TEXT_DIR.parent / COMPLETE_FOLDER / f"text_{work}.md"
+    if whole.exists():
+        paths.append(whole)
     for name in [f"text_{work}.md", f"text_{work}_01.md"]:
         if (config.TEXT_DIR / name).exists():
             paths.append(config.TEXT_DIR / name)

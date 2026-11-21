@@ -5,7 +5,7 @@ DEFAULT_MAX_TOKENS = 4000
 
 
 def complete(system, prompt, max_tokens=DEFAULT_MAX_TOKENS, quality=False):
-    """Send a completion. quality=True uses the quality model for the literature review."""
+    """Send a completion. quality=True uses the quality model for the literature notes."""
     models = config.model_names()
     model = models["quality"] if quality else models["fast"]
     if config.backend() == "openai-compatible":
