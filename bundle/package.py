@@ -96,6 +96,8 @@ def prepare(build_folder):
     apps_folder = package_folder / "apps"
     apps_folder.mkdir(parents=True)
     (package_folder / "__init__.py").write_text("", encoding="utf-8")
+    module_entry = "from pepa_workers.launch import main\n\nmain()\n"
+    (package_folder / "__main__.py").write_text(module_entry, encoding="utf-8")
     shutil.copy(manifest.ROOT / "bundle" / "launch.py", package_folder / "launch.py")
     for name in CARRIED_FILES:
         shutil.copy(manifest.ROOT / name, build_folder / name)

@@ -61,3 +61,6 @@ pepa-console
 The console opens in the browser at `http://127.0.0.1:5190`. Its pages take the API keys and the
 folders each worker reads and writes. Closing the PowerShell window stops it; `pepa-console`
 starts it again, and `pip install --upgrade pepa-workers` updates every worker.
+
+Every command also runs as `python -m pepa_workers` followed by its name, such as
+`python -m pepa_workers console`.
