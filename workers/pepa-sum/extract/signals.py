@@ -13,6 +13,8 @@ SPACY_MODEL = "en_core_web_sm"
 # spaCy's pipeline is not safe to call from multiple threads at once, so each
 # worker thread loads and uses its own model.
 _local = threading.local()
+# Whether spaCy loads in this process, and why not, checked once rather than once per paper.
+_spacy_check = {}
 _ENTITY_LABELS = {
     "ORG",
     "PERSON",
@@ -45,6 +47,20 @@ _MAX_CHARS = 200_000
 _TOP_NOUN_PHRASES = 25
 _TOP_ENTITIES = 25
 _TOP_SVO_TRIPLETS = 30
+
+
+def spacy_problem():
+    """Why spaCy cannot load on this computer, such as Windows blocking one of its files, or "" when it loads.
+
+    Without spaCy, papers are summarised without its hints; the model still reads the full text.
+    """
+    if "problem" not in _spacy_check:
+        try:
+            import spacy  # noqa: F401
+            _spacy_check["problem"] = ""
+        except (ImportError, OSError) as error:
+            _spacy_check["problem"] = str(error)
+    return _spacy_check["problem"]
 
 
 def ensure_model():
@@ -82,7 +98,10 @@ def extract_signals(text, max_chars=_MAX_CHARS):
     """Return {noun_phrases, entities, svo} for the document.
 
     Caps input at max_chars so a very long paper stays within spaCy's memory
-    budget; the cap sits well above a typical article's length."""
+    budget; the cap sits well above a typical article's length. Every list is
+    empty when spaCy cannot load here."""
+    if spacy_problem():
+        return {"noun_phrases": [], "entities": [], "svo": []}
     doc = _load_nlp()(text[:max_chars])
     return {
         "noun_phrases": _noun_phrases(doc),

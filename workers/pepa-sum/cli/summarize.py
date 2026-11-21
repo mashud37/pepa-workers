@@ -58,8 +58,11 @@ def run(input_dir=None, output_dir=None, force=False, mode=None, approve_cost=No
     if not in_dir.is_dir():
         raise SystemExit(f"Input folder not found: {in_dir}")
     _require_backend()
-    from extract.signals import ensure_model
-    ensure_model()
+    from extract.signals import ensure_model, spacy_problem
+    if spacy_problem():
+        ui.warn(f"spaCy could not load on this computer ({spacy_problem()}), so papers are summarised without its key-phrase hints.")
+    else:
+        ensure_model()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     sources = _discover_sources(in_dir)
@@ -133,13 +136,33 @@ def print_estimate(input_dir=None, output_dir=None, force=False, mode=None, more
 def _require_backend():
     """Stop before any paper is read when the chosen backend has no key or no server to call."""
     if config.load("BACKEND") == "openai-compatible":
-        config.llm_connection()
+        _check_ollama_window(config.llm_connection())
         return
     if not config.load("ANTHROPIC_API_KEY"):
         raise SystemExit(
             "No ANTHROPIC_API_KEY. Set it in env.yaml or the ANTHROPIC_API_KEY env "
             f"var (run: {config.COMMAND} install)."
         )
+
+
+def _check_ollama_window(connection):
+    """Stop when an Ollama model's context window is smaller than the text a paper is given, since Ollama cuts the rest off without a word."""
+    from backends import openai_client
+    if openai_client.OLLAMA_PORT not in connection["base_url"]:
+        return
+    wanted = config.context_tokens()
+    try:
+        window = openai_client.ollama_window(connection)
+    except OSError as error:
+        ui.warn(f"Could not ask Ollama for {connection['model']}'s context window ({error}).")
+        return
+    if window is None:
+        ui.warn(f"{connection['model']} sets no context window, so Ollama uses its default, often 4,096 tokens; "
+                f"a paper is given {wanted:,}. Use a model tag with num_ctx of at least {wanted:,}.")
+    elif window < wanted:
+        raise SystemExit(f"{connection['model']} has a {window:,}-token context window in Ollama, smaller than the "
+                         f"{wanted:,} tokens a paper is given, and Ollama would cut the rest off without a word. "
+                         f"Use a model tag with num_ctx of at least {wanted:,}, or lower CONTEXT_TOKENS.")
 
 
 def _discover_sources(in_dir):
@@ -266,8 +289,10 @@ def _estimate(n):
     papers side by side, so it never uses more lanes than there are papers."""
     cores = min(config.local_workers(), max(n, 1))
     papers_at_once = min(config.throughput('PAPER_WORKERS'), config.throughput('MAX_CONCURRENCY'), max(n, 1))
+    if config.model_on_this_computer():
+        papers_at_once = 1
     local_serial = n * config.EST_LOCAL_SECONDS
-    llm_serial = n * config.EST_LLM_SECONDS
+    llm_serial = n * config.llm_seconds_per_paper()
     serial = local_serial + llm_serial
     parallel = max(local_serial / cores + llm_serial / papers_at_once,
                    n / config.est_parallel_pph() * 3600)

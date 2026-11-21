@@ -9,6 +9,8 @@ import time
 import config
 
 _RETRYABLE = (429, 500, 502, 503, 529)
+_REFUSED_KEY = (401, 403)
+REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or been revoked. Add a new key and run again."
 _MAX_ATTEMPTS = 5
 DEFAULT_MAX_TOKENS = 2000
 
@@ -117,6 +119,17 @@ def reset_usage():
         _usage.update(input=0, output=0, calls=0, batch_input=0, batch_output=0)
 
 
+def _tally_live(msg):
+    """Add one live reply's tokens to the run's usage, at full price."""
+    usage = getattr(msg, "usage", None)
+    if usage is None:
+        return
+    with _usage_lock:
+        _usage["input"] += getattr(usage, "input_tokens", 0) or 0
+        _usage["output"] += getattr(usage, "output_tokens", 0) or 0
+        _usage["calls"] += 1
+
+
 def _governor():
     """One BoundedSemaphore sized to config.throughput('MAX_CONCURRENCY'), shared by every
     thread, so total simultaneous API calls stay within the configured cap."""
@@ -197,12 +210,7 @@ def complete(system, prompt, max_tokens=DEFAULT_MAX_TOKENS, flag_truncation=Fals
                     extra_body=_sampling(model),
                 ) as stream:
                     msg = stream.get_final_message()
-            u = getattr(msg, "usage", None)
-            if u is not None:
-                with _usage_lock:
-                    _usage["input"] += getattr(u, "input_tokens", 0) or 0
-                    _usage["output"] += getattr(u, "output_tokens", 0) or 0
-                    _usage["calls"] += 1
+            _tally_live(msg)
             text = "".join(
                 b.text for b in msg.content if getattr(b, "type", None) == "text"
             ).strip()
@@ -217,6 +225,8 @@ def complete(system, prompt, max_tokens=DEFAULT_MAX_TOKENS, flag_truncation=Fals
             if status == 400 and "too long" in detail.lower():
                 # Estimate missed it: skip this paper rather than abort the run.
                 raise PromptTooLong(f"prompt rejected as too long: paper skipped ({detail})")
+            if status in _REFUSED_KEY:
+                raise SystemExit(REFUSED_KEY_MESSAGE)
             if status not in _RETRYABLE:
                 # A non-transient API error (bad request, auth, model): fatal.
                 raise SystemExit(f"Anthropic API error {status}: {detail}")

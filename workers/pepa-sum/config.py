@@ -5,6 +5,7 @@ default.
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 
@@ -72,6 +73,8 @@ DEFAULTS = {
 # parallel rate scales with the speed tier: see SPEED_TIERS / est_parallel_pph).
 EST_LOCAL_SECONDS = 4.0        # local read + spaCy signals + BM25, per paper (CPU)
 EST_LLM_SECONDS = 50.0         # a paper's LLM calls, summed, run one after another
+EST_LLM_SECONDS_HERE = 480.0   # the same calls to a mid-size model on this computer's processor
+THIS_COMPUTER = ("localhost", "127.0.0.1")
 EST_BATCH_PPH = 6000           # papers/hour once a batch is running
 EST_BATCH_FLOOR_MINUTES = 55   # batch latency floor (most batches finish within ~1h)
 
@@ -170,6 +173,21 @@ def model_name():
     if load("BACKEND") == "openai-compatible":
         return load("LLM_MODEL")
     return load("ANTHROPIC_MODEL")
+
+
+def model_on_this_computer():
+    """Whether the model runs on this computer, which answers one call at a time and far slower than a hosted API."""
+    if load("BACKEND") != "openai-compatible":
+        return False
+    host = urlparse(load("LLM_BASE_URL") or "").hostname or ""
+    return host in THIS_COMPUTER
+
+
+def llm_seconds_per_paper():
+    """Roughly how long a paper's model calls take, one after another."""
+    if model_on_this_computer():
+        return EST_LLM_SECONDS_HERE
+    return EST_LLM_SECONDS
 
 
 def llm_connection():

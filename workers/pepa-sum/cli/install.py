@@ -97,7 +97,10 @@ def _importable(importlib, name):
 
 def _check_spacy_model():
     ui.step("spaCy model")
-    from extract.signals import ensure_model
+    from extract.signals import ensure_model, spacy_problem
+    if spacy_problem():
+        ui.warn(f"spaCy could not load ({spacy_problem()}); papers are summarised without its key-phrase hints")
+        return
     if ensure_model():
         ui.ok("spaCy model en_core_web_sm present")
     else:
