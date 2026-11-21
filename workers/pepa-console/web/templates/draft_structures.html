@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Structures · Draft · pepa{% endblock %}
+{% block title %}Structures · Ideas · pepa{% endblock %}
 {% block content %}
 {% include "_draft_tabs.html" %}
-<nav class="crumbs-nav" aria-label="Breadcrumb">
-  <ol>
-    <li><a href="{{ url_for('draft.action_page', action='outline') }}">Outline</a></li>
-    <li aria-current="page">Structures</li>
-  </ol>
-</nav>
+<p class="supporting section-note">The shapes papers in your library tend to take: the moves they make, in what order, and how much room each one gets. A way to see how your field argues, and something an outline can lean on, not a template to fill in.</p>
+{% if patterns_run %}
+{% with run = patterns_run, log_url = url_for('console.job_log', job_id=patterns_run.id), reload_when_done = True %}{% include "_run.html" %}{% endwith %}
+{% endif %}
 
 {% if not library.structures %}
 <section class="card start">
   <p class="title">No structures learned yet</p>
-  <p class="supporting">pepa-plan learns them from your summarised papers, at a cost shown first.</p>
+  <p class="supporting">pepa-plan reads your summarised papers for the move each paragraph makes, and finds the shapes they share. It costs a little, shown before it runs.</p>
   <div class="form-actions"><a class="button tonal" href="{{ url_for('draft.patterns_new') }}">Learn the structures</a></div>
 </section>
 {% else %}
-<p class="supporting section-note">Learned from {{ library.papers }} papers{% if library.when %} on {{ library.when }}{% endif %}. Each structure is the order of moves its papers make, with each move's usual share of the text. An outline can follow one of them.</p>
-<div class="form-actions"><a class="button text" href="{{ url_for('draft.patterns_new') }}">Learn again from new papers</a></div>
+<div class="list-head">
+  <p class="supporting">Learned from {{ library.papers }} papers{% if library.when %} on {{ library.when }}{% endif %}.</p>
+  <span class="list-actions"><a class="button text" href="{{ url_for('draft.patterns_new') }}">Learn again from new papers</a></span>
+</div>
 
 {% for each in library.structures %}
 <section class="card structure" aria-labelledby="structure-{{ each.id }}">
@@ -50,7 +50,7 @@
     </ul>
   </details>
   {% endif %}
-  <div class="form-actions"><a class="button tonal" href="{{ url_for('draft.action_page', action='outline', structure=each.id) }}">Outline with this structure</a></div>
+  <div class="form-actions"><a class="button tonal" href="{{ url_for('draft.action_page', action='outline', structure=each.id) }}">Outline an idea this way</a></div>
 </section>
 {% endfor %}
 {% endif %}

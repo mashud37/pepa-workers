@@ -890,8 +890,20 @@ function showBar(panel, data) {
   const working = data.status === "running" && items.hidden;
   panel.querySelector("[data-run-bar]").hidden = !working;
   panel.querySelector("[data-stage]").hidden = !working || !panel.dataset.heading;
+  if (data.status !== "running") {
+    endUnfinishedItems(items, data.status);
+  }
   if (data.status === "failed") {
     panel.querySelector("[data-log-details]").open = true;
+  }
+}
+
+function endUnfinishedItems(box, status) {
+  const finished = box.querySelector("[data-items-finished]");
+  for (const row of box.querySelectorAll("[data-items-running] li")) {
+    row.className = status === "cancelled" ? "item item-sent" : "item item-failed";
+    row.querySelector(".item-detail").textContent = status === "cancelled" ? "Stopped" : "Not finished";
+    finished.prepend(row);
   }
 }
 

@@ -1,7 +1,7 @@
 # pepa-draft
 
-Drafts the sections of a paper from a pepa-plan outline and a pepa-review literature review, so an
-idea can be read in prose before committing to it. It needs an Anthropic key, and the review index
+Sketches a paper in prose, section by section, from a pepa-plan outline and pepa-review literature
+notes, so an idea can be read and tested before committing to it. It needs an Anthropic key, and the review index
 pepa-review built.
 
 ## How it works
@@ -12,9 +12,10 @@ language model writes the prose.
 
 ## Use it
 
-1. On **Draft › First draft**, choose an outline and a literature review. Each paragraph of the
+1. On **Ideas › Sketch**, choose an outline and literature notes. Each paragraph of the
    outline goes into the section its move belongs to.
-2. The draft opens when it is written, with the papers it drew on beside it.
+2. The sketch opens when it is written, with the papers it drew on beside it. Copy a section or the
+   whole sketch, or download it as a Word file.
 
 On its app page, **sections** assigns paragraphs to sections by hand, and **draft** works from files
-in **Plans and reviews**.
+in **Outlines and notes**.

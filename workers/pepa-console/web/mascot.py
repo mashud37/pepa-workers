@@ -102,14 +102,14 @@ TIPS = {
         "Every conversation is kept here to reopen.",
     ],
     "explore/document": [
-        "Give me a draft and I find the papers closest to it.",
+        "Give me any text of yours and I find the papers closest to it.",
         "Every find is kept, so you can reopen it later.",
     ],
     "explore/reviews": [
-        "Follow my outline keeps your sections. Otherwise I find the sections in the papers.",
-        "The papers a review drew on are listed beside it.",
+        "Follow my points keeps your order. Otherwise I find the threads in the papers.",
+        "The papers the notes drew on are listed beside them.",
         "Export references gives a file Zotero can import.",
-        "Open a review to copy a section, or take it to Word.",
+        "Notes are for thinking with. Copy what helps, or take them to Word.",
     ],
     "explore/citations": [
         "Looking papers up by DOI and on Crossref is free. Run it from the Library.",
@@ -117,25 +117,25 @@ TIPS = {
         "Each paper page shows how it was found.",
     ],
     "explore/lists": [
-        "Map, ask about or review a list from its page.",
+        "Map a list, ask about it or gather notes on it from its page.",
         "Export references gives a file for your reference manager.",
     ],
     "draft": [
-        "Learn how papers here are structured, and outlines follow your field's shape.",
-        "An outline can draw on a literature review from Explore.",
+        "Ideas is for trying things out. Nothing here has to be right the first time.",
+        "An outline can lean on notes from Explore.",
     ],
     "draft/outline": [
-        "Learn how papers here are structured, and outlines follow your field's shape.",
-        "An outline can draw on a literature review from Explore.",
-        "Open an outline to revise it, or to write a first draft from it.",
+        "Describe the idea loosely. The outline shows the argument it could make.",
+        "An outline can lean on notes from Explore.",
+        "Open an outline to revise it, or to sketch it in prose.",
     ],
     "draft/draft": [
-        "A first draft needs an outline and a literature review.",
-        "Each paragraph goes into the section its move belongs to.",
+        "A sketch needs an outline and some notes from Explore.",
+        "A sketch is for seeing how an idea reads. Pull it apart freely.",
     ],
     "draft/feedback": [
         "Feedback reads how your argument builds, part by part.",
-        "Give me an outline, a draft or any text of your own.",
+        "Give me an outline, a sketch or any text of your own.",
     ],
     "draft/gaps": [
         "Check against a list or a theme to keep to one debate.",
@@ -149,11 +149,11 @@ TIPS = {
     "draft/structures": [
         "Each bar is how much of a paper that move usually takes.",
         "Open a part to see how its paragraphs usually run.",
-        "Outline with a structure to make your paper follow it.",
+        "A structure shows how your field tends to argue. An outline can lean on one.",
     ],
     "paper": [
         "The cards beside the paper show its themes, related papers and citations.",
-        "Add this paper to a list to review it with others.",
+        "Add this paper to a list to explore it with others.",
     ],
     "jobs": [
         "Every run keeps its log here, finished or not.",
@@ -162,7 +162,7 @@ TIPS = {
         "Link the folder your reference manager uses. I only read from it.",
     ],
     "models": [
-        "Claude Haiku is the cheapest. Sonnet writes a better review.",
+        "Claude Haiku is the cheapest. Sonnet writes richer notes.",
         "A model on this computer keeps every item on this computer.",
         "Show models asks the server which models it has.",
     ],

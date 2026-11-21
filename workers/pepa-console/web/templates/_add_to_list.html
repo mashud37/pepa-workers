@@ -4,7 +4,7 @@
     <input type="hidden" name="back" value="{{ request.full_path }}">
     {% for stem in stems or [] %}<input type="hidden" name="stem" value="{{ stem }}">{% endfor %}
     <h2 id="add-to-list-title">Add to a list</h2>
-    <p class="supporting">A list gathers papers for a literature review or a draft.</p>
+    <p class="supporting">A list gathers papers to explore together: map them, ask about them, or gather notes on them.</p>
     {% if lists %}
     <label class="field">
       <span>List</span>

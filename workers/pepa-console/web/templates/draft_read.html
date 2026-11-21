@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
 {% import "_references.html" as references with context %}
-{% block title %}{% if view %}{{ view.title }} · {% endif %}Draft · pepa{% endblock %}
+{% block title %}{% if view %}{{ view.title }} · {% endif %}Ideas · pepa{% endblock %}
 {% block content %}
 {% include "_draft_tabs.html" %}
 {% set tab = kind if kind in ["outline", "draft", "feedback", "gaps"] else "" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
-    {% if tab %}<li><a href="{{ url_for('draft.action_page', action=tab) }}">{{ {"outline": "Outline", "draft": "First draft", "feedback": "Feedback", "gaps": "Check for gaps"}[tab] }}</a></li>{% endif %}
+    {% if tab %}<li><a href="{{ url_for('draft.action_page', action=tab) }}">{{ {"outline": "Outline", "draft": "Sketch", "feedback": "Feedback", "gaps": "Check for gaps"}[tab] }}</a></li>{% endif %}
     <li aria-current="page">{% if view %}{{ view.title }}{% else %}New {{ kind_label | lower }}{% endif %}</li>
   </ol>
 </nav>

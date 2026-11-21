@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ info.title }} · Draft · pepa{% endblock %}
+{% block title %}{{ info.title }} · Ideas · pepa{% endblock %}
 {% block content %}
 {% include "_draft_tabs.html" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
@@ -24,7 +24,7 @@
     <input type="hidden" name="token" value="{{ token }}">
     {% for name, value in inputs.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <a class="button text" href="{{ url_for('draft.action_page', action=action) }}">Cancel</a>
-    <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Write the outline{% elif action == "draft" %}Write the draft{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
+    <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
   </form>
   {% else %}
   <p class="supporting">{{ info.app }} could not estimate this. Run <strong>{{ info.command }}</strong> on its <a href="{{ url_for('console.app_page', name=info.app) }}">app page</a> to see why.</p>

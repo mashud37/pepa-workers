@@ -10,11 +10,13 @@ skeletons. An outline follows one skeleton, or a template written by hand.
 
 ## Use it
 
-1. **Learn the structures** on **Draft › Outline** learns the skeletons from the summarised papers,
-   at a cost shown first. Run it again and it reads only papers added since.
-2. On **Draft › Outline**, write or drop your idea, and choose a literature review to draw on and a
+1. **Learn the structures** on **Ideas › Structures** learns the skeletons from the summarised papers,
+   at a cost shown first. Run it again and it reads only papers added since. The tab
+   shows each one: its moves, the share of a paper each takes, how its main parts usually run, and
+   papers that follow it.
+2. On **Ideas › Outline**, write or drop your idea, and choose literature notes to lean on and a
    structure. Open an outline to revise it with a sentence of feedback.
-3. **Draft › Feedback** says how an idea or a draft builds its argument.
+3. **Ideas › Feedback** says how an idea or a text builds its argument.
 
 On its app page, **abstract**, **outline**, **review** and **template** do the same from files in
 **Ideas and drafts**.

@@ -59,7 +59,7 @@ GENERATION = {
         "base_url": "PEPAREVIEW_LLM_BASE_URL",
         "slots": [
             {"setting": "model", "label": "Model for the many short steps", "help": "Sorts and labels papers, one small call each.", "default": "claude-haiku-4-5-20251001", "anthropic": "PEPAREVIEW_ANTHROPIC_MODEL", "openai-compatible": "PEPAREVIEW_LLM_MODEL"},
-            {"setting": "quality_model", "label": "Model for the writing", "help": "Writes the review, the gap map and the synthesis.", "default": "claude-sonnet-5-5", "anthropic": "PEPAREVIEW_REVIEW_MODEL", "openai-compatible": "PEPAREVIEW_LLM_QUALITY_MODEL"},
+            {"setting": "quality_model", "label": "Model for the writing", "help": "Writes the notes, the gap checks and the map.", "default": "claude-sonnet-5-5", "anthropic": "PEPAREVIEW_REVIEW_MODEL", "openai-compatible": "PEPAREVIEW_LLM_QUALITY_MODEL"},
         ],
     },
     "pepa-plan": {
@@ -74,7 +74,7 @@ GENERATION = {
         "backend": "PEPADRAFT_BACKEND",
         "base_url": "PEPADRAFT_LLM_BASE_URL",
         "slots": [
-            {"setting": "model", "label": "Model", "help": "Writes each section of the draft.", "default": "claude-opus-5-5", "anthropic": "PEPADRAFT_MODEL", "openai-compatible": "PEPADRAFT_LLM_MODEL"},
+            {"setting": "model", "label": "Model", "help": "Writes each section of a sketch.", "default": "claude-opus-5-5", "anthropic": "PEPADRAFT_MODEL", "openai-compatible": "PEPADRAFT_LLM_MODEL"},
         ],
     },
 }

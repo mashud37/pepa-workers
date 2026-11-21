@@ -1,4 +1,4 @@
-"""Serve the Draft pages: outline, first draft, feedback and gap checks, each output beside what it came from.
+"""Serve the Ideas pages: outline, sketch, feedback, gap checks and structures, each output beside what it came from.
 Each paid step shows its cost first.
 """
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
@@ -54,7 +54,6 @@ def action_page(action):
         skeletons=drafting.skeletons(),
         outputs=drafting.all_outputs(action),
         missing=drafting.missing_for(action),
-        patterns_run=jobs.shown_job("pepa-plan", "abstract"),
     )
 
 
@@ -134,7 +133,7 @@ def word_download():
 
 @bp.route("/draft/structures")
 def structures_page():
-    return render_template("draft_structures.html", library=drafting.structure_library())
+    return render_template("draft_structures.html", library=drafting.structure_library(), patterns_run=jobs.shown_job("pepa-plan", "abstract"))
 
 
 @bp.route("/draft/patterns")
@@ -147,9 +146,9 @@ def patterns_run():
     estimate = drafting.patterns_estimate()
     if estimate is None:
         flash("pepa-plan could not say what learning the structures costs.")
-        return redirect(url_for("draft.action_page", action="outline"))
+        return redirect(url_for("draft.structures_page"))
     try:
         drafting.start_patterns(estimate["dollars"])
     except ValueError as error:
         flash(str(error))
-    return redirect(url_for("draft.action_page", action="outline"))
+    return redirect(url_for("draft.structures_page"))

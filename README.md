@@ -14,9 +14,9 @@ workers/
   pepa-prep/     PDFs (born-digital, scanned, multi-chapter books) to clean markdown, fully local
   pepa-sum/      each paper to a brief, a paragraph rundown, and verified quotes
   pepa-read/     SQLite/BM25 full-text index over prep and sum output, local web UI, literature lists
-  pepa-review/   embedding index over the sum corpus; literature review, gap, and synthesis workstreams
+  pepa-review/   embedding index over the sum corpus; literature notes, gap checks and field maps
   pepa-plan/     rhetorical-move labelling and learned skeletons to a paragraph-by-paragraph outline
-  pepa-draft/    rough section drafts from a plan and the review, to test an idea in prose
+  pepa-draft/    prose sketches from an outline and literature notes, to test an idea
   pepa-host/     a model server of your own on Google Cloud or Azure, for any worker to use
   pepa-console/  the console that drives all of the above
 workers.yaml     which apps the package ships and what each leaves out

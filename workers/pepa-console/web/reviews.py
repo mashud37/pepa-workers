@@ -1,5 +1,5 @@
-"""List and read the literature reviews pepa-review writes, and start a new one from an outline.
-The Reviews tab under Explore shows them.
+"""List and read the literature notes pepa-review gathers, and start new ones from a set of points.
+The Notes tab under Explore shows them.
 """
 import json
 from datetime import datetime
@@ -10,7 +10,7 @@ from web import documents, estimates, jobs, lists, maps
 REVIEW_PATTERN = "review_*.md"
 STRUCTURES = {
     "synthesise": "Find the sections in the papers",
-    "follow": "Follow my outline",
+    "follow": "Follow my points",
 }
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 NAME_TIME = "%Y%m%d_%H%M%S"
@@ -73,7 +73,7 @@ def review_values(text_path, list_name, structure):
         ValueError: an unknown structure, or a list name that is not allowed.
     """
     if structure not in STRUCTURES:
-        raise ValueError("Choose how the review is structured.")
+        raise ValueError("Choose how the notes are arranged.")
     values = {"--input": str(text_path), "--structure": structure}
     if list_name:
         values["--list"] = str(lists.list_path(list_name))

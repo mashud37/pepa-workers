@@ -1,7 +1,7 @@
 # Getting started
 
 pepa is a set of workers for academic reading and writing. Each one does one job: prepare PDFs,
-summarise papers, search what has been read, review a literature, outline an argument, or draft a
+summarise papers, search what has been read, explore a literature, outline an argument, or sketch a
 section to test an idea. Each works on its own, so use only the ones you need.
 
 ## Install
@@ -24,7 +24,7 @@ folder itself. A folder of papers you already have can be linked there; pepa onl
 
 ## Keys
 
-Summaries, reviews, outlines and drafts call a language model and need an API key; preparing
+Summaries, notes, outlines and sketches call a language model and need an API key; preparing
 PDFs and searching do not. Add a key once on the **Keys** page and every worker that needs it gets
 it. Steps marked **API costs** are billed to that key and show their cost before they run.
 
@@ -39,8 +39,8 @@ DeepSeek, Kimi, Qwen, or one running on this computer. [Models](models.md) expla
 2. **Process items** opens for the new papers. Press **Run**: they are prepared, summarised and
    indexed for search, and each paper shows its progress.
 3. Click a finished paper's name to read its brief, its paragraph rundown and its quotes.
-4. **Explore** searches the papers, maps them into themes, answers questions about them, writes literature reviews and keeps literature lists.
-5. **Draft** outlines an idea, writes a first draft, gives feedback on an argument and checks a text for papers it misses.
+4. **Explore** searches the papers, maps them into themes, answers questions about them, gathers notes on what the papers say about your points and keeps literature lists.
+5. **Ideas** outlines an idea, sketches it in prose, gives feedback on an argument, checks a text for papers it misses and shows how papers in the library are structured.
 
 ## The workers
 
@@ -49,6 +49,6 @@ DeepSeek, Kimi, Qwen, or one running on this computer. [Models](models.md) expla
 | [pepa-prep](pepa-prep.md) | Turns PDFs into clean text |
 | [pepa-sum](pepa-sum.md) | Summarises each paper: a brief, a paragraph rundown and checked quotes |
 | [pepa-read](pepa-read.md) | Searches everything prepared and summarised; keeps literature lists |
-| [pepa-review](pepa-review.md) | Maps a field into themes, answers questions about it, writes literature reviews, finds gaps in a draft, looks up citations |
+| [pepa-review](pepa-review.md) | Maps a field into themes, answers questions about it, gathers literature notes, finds gaps in a text, looks up citations |
 | [pepa-plan](pepa-plan.md) | Outlines a paper idea paragraph by paragraph |
-| [pepa-draft](pepa-draft.md) | Drafts sections from an outline and a review |
+| [pepa-draft](pepa-draft.md) | Sketches a paper in prose from an outline and literature notes |

@@ -21,13 +21,13 @@ PLACES = [
     {"app": "pepa-read", "slot": "summaries", "role": "reads", "label": "Summaries to index", "variable": "PEPA_READER_SUM_DIR", "default": "pepa-sum/output"},
     {"app": "pepa-review", "slot": "corpus", "role": "reads", "label": "Summary corpus", "variable": "PEPAREVIEW_CORPUS_DIR", "default": "pepa-sum/output"},
     {"app": "pepa-review", "slot": "texts", "role": "reads", "label": "Prepared text, for each paper's own DOI", "variable": "PEPAREVIEW_TEXT_DIR", "default": "pepa-prep/output/text"},
-    {"app": "pepa-review", "slot": "drafts", "role": "reads", "label": "Outlines and drafts", "variable": "PEPAREVIEW_INPUT_DIR", "default": "pepa-review/input"},
-    {"app": "pepa-review", "slot": "results", "role": "writes", "label": "Reviews, gaps and maps", "variable": "PEPAREVIEW_OUTPUT_DIR", "default": "pepa-review/output"},
+    {"app": "pepa-review", "slot": "drafts", "role": "reads", "label": "Texts to check", "variable": "PEPAREVIEW_INPUT_DIR", "default": "pepa-review/input"},
+    {"app": "pepa-review", "slot": "results", "role": "writes", "label": "Notes, gap reports and maps", "variable": "PEPAREVIEW_OUTPUT_DIR", "default": "pepa-review/output"},
     {"app": "pepa-plan", "slot": "corpus", "role": "reads", "label": "Summary corpus", "variable": "PEPAPLAN_CORPUS_DIR", "default": "pepa-sum/output"},
     {"app": "pepa-plan", "slot": "drafts", "role": "reads", "label": "Ideas and drafts", "variable": "PEPAPLAN_INPUT_DIR", "default": "pepa-plan/input"},
     {"app": "pepa-plan", "slot": "results", "role": "writes", "label": "Outlines", "variable": "PEPAPLAN_OUTPUT_DIR", "default": "pepa-plan/output"},
-    {"app": "pepa-draft", "slot": "drafts", "role": "reads", "label": "Plans and reviews", "variable": "PEPADRAFT_INPUT_DIR", "default": "pepa-draft/input"},
-    {"app": "pepa-draft", "slot": "results", "role": "writes", "label": "Manuscripts", "variable": "PEPADRAFT_OUTPUT_DIR", "default": "pepa-draft/output"},
+    {"app": "pepa-draft", "slot": "drafts", "role": "reads", "label": "Outlines and notes", "variable": "PEPADRAFT_INPUT_DIR", "default": "pepa-draft/input"},
+    {"app": "pepa-draft", "slot": "results", "role": "writes", "label": "Sketches", "variable": "PEPADRAFT_OUTPUT_DIR", "default": "pepa-draft/output"},
 ]
 
 # The only folders that can be read with their sub-folders: the two apps that read

@@ -108,25 +108,25 @@ APPS: list[App] = [
         )),
         Command("install", "safe", "Check dependencies and source folders"),
     ]),
-    App("pepa-review", "Embedding index over the sum corpus; literature review, gaps, and maps", [
+    App("pepa-review", "Embedding index over the sum corpus; literature notes, gaps, and maps", [
         Command("config", "safe", "Show effective configuration (counts the corpus first, so it is slow)"),
         Command("index", "heavy", "Build or refresh the embedding index", fields=(
             {"name": "--force", "type": "bool", "help": "Rebuild from scratch"},
         )),
-        Command("review", "heavy", "Assemble a literature review, choosing works as it asks, or by similarity", no_input=True, fields=(
-            {"name": "--input", "type": "file", "help": "Outline file"},
+        Command("review", "heavy", "Gather notes on what the literature says about your points, choosing works as it asks, or by similarity", no_input=True, fields=(
+            {"name": "--input", "type": "file", "help": "File of your points"},
             {"name": "--auto", "type": "bool", "help": "Select works by similarity instead of asking"},
             {"name": "--list", "type": "file", "help": "Literature list file"},
-            {"name": "--structure", "type": "choice", "choices": ("follow", "synthesise"), "help": "Follow the outline, or synthesise sections"},
-            {"name": "--output", "type": "text", "help": "File name for the review in output/"},
+            {"name": "--structure", "type": "choice", "choices": ("follow", "synthesise"), "help": "Follow your points, or find the threads in the papers"},
+            {"name": "--output", "type": "text", "help": "File name for the notes in output/"},
         )),
         Command("ask", "heavy", "Answer one question about the literature", no_input=True, fields=(
             {"name": "--question", "type": "text", "help": "The question"},
             {"name": "--conversation", "type": "file", "help": "A kept conversation in output/ to follow up"},
             {"name": "--list", "type": "file", "help": "Answer only from this literature list"},
         )),
-        Command("gaps", "heavy", "Gap-check a draft against the corpus", no_input=True, fields=(
-            {"name": "--input", "type": "file", "help": "Draft file"},
+        Command("gaps", "heavy", "Find what a text does not yet engage in the corpus", no_input=True, fields=(
+            {"name": "--input", "type": "file", "help": "Text file"},
             {"name": "--list", "type": "file", "help": "Check only against this literature list"},
             {"name": "--output", "type": "text", "help": "File name for the report in output/"},
         )),
@@ -182,15 +182,15 @@ APPS: list[App] = [
         )),
         Command("install", "safe", "Set up files and check dependencies"),
     ], keys=("ANTHROPIC_API_KEY", "PEPA_LLM_API_KEY")),
-    App("pepa-draft", "Plan plus review to a first draft, section by section", [
+    App("pepa-draft", "Outline plus notes to a prose sketch, section by section", [
         Command("config", "safe", "Show effective configuration"),
         Command("style", "safe", "List author writing samples", default_flags=("list",)),
-        Command("sections", "heavy", "Assign plan paragraphs to manuscript sections", fields=(
+        Command("sections", "heavy", "Assign outline paragraphs to sections", fields=(
             {"name": "--plan", "type": "file", "help": "Plan file"},
             {"name": "--reset", "type": "bool", "help": "Start the section assignment again"},
         )),
-        Command("draft", "heavy", "Write a full manuscript draft", no_input=True, fields=(
-            {"name": "--review", "type": "file", "help": "Literature review file"},
+        Command("draft", "heavy", "Sketch a paper in prose from an outline", no_input=True, fields=(
+            {"name": "--review", "type": "file", "help": "Literature notes file"},
             {"name": "--plan", "type": "file", "help": "Plan file"},
             {"name": "--sections", "type": "file", "help": "Section assignment file"},
             {"name": "--backend", "type": "choice", "choices": ("anthropic", "openai-compatible"), "help": "Model backend"},
@@ -198,7 +198,7 @@ APPS: list[App] = [
             {"name": "--no-style", "type": "bool", "help": "Skip style matching"},
             {"name": "--style-profile", "type": "text", "help": "Style profile name"},
             {"name": "--accept-sections", "type": "bool", "help": "Place the outline's paragraphs in sections by their move labels, without asking"},
-            {"name": "--output", "type": "text", "help": "File name for the draft in output/"},
+            {"name": "--output", "type": "text", "help": "File name for the sketch in output/"},
         )),
         Command("setup", "terminal", "Configure API keys and paths; keys typed here belong on the Keys page"),
         Command("install", "safe", "Set up files and check dependencies"),

@@ -31,7 +31,7 @@
   <span class="list-actions">
     <a class="button text" href="{{ url_for('explore.map_new', list=chosen) }}">Map this list</a>
     <a class="button text" href="{{ url_for('explore.ask_page', list=chosen) }}">Ask about it</a>
-    <a class="button text" href="{{ url_for('explore.reviews_page', list=chosen) }}">Write a review</a>
+    <a class="button text" href="{{ url_for('explore.reviews_page', list=chosen) }}">Gather notes</a>
     {% if papers %}{{ references.export_button(chosen, papers | map(attribute="stem") | list) }}{% endif %}
   </span>
   <form method="post" action="{{ url_for('explore.lists_delete') }}" data-confirm="Delete the list {{ chosen }}?" data-confirm-detail="Only the list goes; its papers stay in the Library." data-confirm-button="Delete">

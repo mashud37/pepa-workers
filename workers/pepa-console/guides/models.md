@@ -1,6 +1,6 @@
 # Models
 
-Summaries, reviews, outlines and drafts are written by a language model. Each worker uses
+Summaries, notes, outlines and sketches are written by a language model. Each worker uses
 Anthropic's Claude unless the **Models** page names another. Any service that accepts OpenAI's chat
 format works the same way (experimental): DeepSeek, Kimi, Qwen and GLM, or a model running on this
 computer in Ollama, LM Studio or vLLM.

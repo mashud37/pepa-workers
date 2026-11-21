@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
 {% import "_references.html" as references with context %}
-{% block title %}{% if review %}{{ review.outline }} · {% endif %}Reviews · Explore · pepa{% endblock %}
+{% block title %}{% if review %}{{ review.outline }} · {% endif %}Notes · Explore · pepa{% endblock %}
 {% block content %}
 {% include "_explore_tabs.html" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
-    <li><a href="{{ url_for('explore.reviews_page') }}">Reviews</a></li>
-    <li aria-current="page">{% if review %}{{ review.outline }}{% else %}New review{% endif %}</li>
+    <li><a href="{{ url_for('explore.reviews_page') }}">Notes</a></li>
+    <li aria-current="page">{% if review %}{{ review.outline }}{% else %}New notes{% endif %}</li>
   </ol>
 </nav>
 
@@ -28,10 +28,10 @@
       </div>
     </section>
     <section class="card side-card">
-      <h2 class="title">Draft with it</h2>
+      <h2 class="title">Take it further</h2>
       <div class="side-actions">
-        <a class="button tonal" href="{{ url_for('draft.action_page', action='outline', literature='review:' ~ review.file) }}">Outline</a>
-        <a class="button tonal" href="{{ url_for('draft.action_page', action='draft', review='review:' ~ review.file) }}">First draft</a>
+        <a class="button tonal" href="{{ url_for('draft.action_page', action='outline', literature='review:' ~ review.file) }}">Outline an idea</a>
+        <a class="button tonal" href="{{ url_for('draft.action_page', action='draft', review='review:' ~ review.file) }}">Sketch in prose</a>
       </div>
     </section>
     {% if review.papers %}

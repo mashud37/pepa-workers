@@ -1,5 +1,5 @@
-"""Start and read the Draft page's outlines, first drafts, feedback and gap reports, each with what it was made from.
-The Draft tab lists them as the next step's inputs.
+"""Start and read the Ideas page's outlines, sketches, feedback and gap reports, each with what it was made from.
+The Ideas tab lists them as the next step's inputs.
 """
 import json
 import re
@@ -13,15 +13,15 @@ from web import documents, estimates, explore, folders, jobs, lists, maps, model
 KINDS = {
     "text": {"label": "Your text", "app": "", "pattern": "*.md"},
     "outline": {"label": "Outline", "app": "pepa-plan", "pattern": "outline_*.md"},
-    "draft": {"label": "First draft", "app": "pepa-draft", "pattern": "manuscript_*.md"},
+    "draft": {"label": "Sketch", "app": "pepa-draft", "pattern": "manuscript_*.md"},
     "feedback": {"label": "Feedback", "app": "pepa-plan", "pattern": "feedback_*.md"},
     "gaps": {"label": "Gap report", "app": "pepa-review", "pattern": "gaps_*.md"},
-    "review": {"label": "Literature review", "app": "pepa-review", "pattern": "review_*.md"},
+    "review": {"label": "Literature notes", "app": "pepa-review", "pattern": "review_*.md"},
 }
 # The four actions, each a tab: the command that runs it, and the kinds of text its main input can be.
 ACTIONS = {
     "outline": {"title": "Outline", "app": "pepa-plan", "command": "outline", "reads": ["text", "draft"], "slot": "Your idea"},
-    "draft": {"title": "First draft", "app": "pepa-draft", "command": "draft", "reads": ["outline"], "slot": "Outline"},
+    "draft": {"title": "Sketch", "app": "pepa-draft", "command": "draft", "reads": ["outline"], "slot": "Outline"},
     "feedback": {"title": "Feedback", "app": "pepa-plan", "command": "review", "reads": ["text", "outline", "draft"], "slot": "Text"},
     "gaps": {"title": "Check for gaps", "app": "pepa-review", "command": "gaps", "reads": ["text", "draft", "outline"], "slot": "Text"},
 }
@@ -105,7 +105,7 @@ def title_of(key):
     if kind == "text":
         return Path(name).stem
     if kind == "review":
-        return "Review of " + name.removeprefix("review_").rsplit("_", 2)[0]
+        return "Notes on " + name.removeprefix("review_").rsplit("_", 2)[0]
     record = load_made_from().get(name)
     if record and record["inputs"]:
         return f"{KINDS[kind]['label']} from {origin_title(record['inputs'][0])}"
@@ -355,7 +355,7 @@ def job_values(action, inputs):
     if action == "draft":
         review = source_path(inputs.get("review", ""))
         if review is None:
-            raise ValueError("Choose the literature review the draft draws on.")
+            raise ValueError("Choose the notes the sketch draws on.")
         return {"--plan": str(main), "--review": str(review), "--accept-sections": "on"}
     values = {"--input": str(main)}
     if action == "gaps":
