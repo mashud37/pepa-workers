@@ -9,7 +9,8 @@ Each PDF takes one of three routes. A short born-digital paper becomes one markd
 one is treated as a book and split into chapter files, and a scan goes through Tesseract OCR first.
 Paragraphs are recovered from the page layout; headers, footers, page numbers and reference lists
 are stripped. Book chapters are found from the PDF's outline, its printed table of contents, or its
-chapter headings.
+chapter headings. Each document is also written whole to `output/complete/`, the pages left out of
+the chapter files marked by what they are.
 
 ```mermaid
 flowchart LR
@@ -18,6 +19,7 @@ flowchart LR
     CAT -->|"book"| GEOM
     CAT -->|"scan"| OCR["OCR"] --> GEOM
     GEOM --> OUT[("output/text/ markdown")]
+    GEOM --> WHOLE[("output/complete/ whole documents")]
 ```
 
 ## Setup

@@ -1,6 +1,7 @@
 """CLI layer for the extract pipeline: categorise → straight → books → OCR."""
 import functools
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -97,13 +98,16 @@ def _report_warnings(warns: list) -> None:
         ui.warn(f"  {name}: {w}")
 
 
-def _clear_outputs(out_dir: Path, stem: str) -> None:
-    """Delete a PDF's earlier output, one file or numbered chapter files, so it is prepared again."""
+def _clear_outputs(out_dir: Path, stem: str, older_than: float) -> None:
+    """Delete a PDF's output files written before `older_than`, so the new preparation leaves no stale chapter behind.
+
+    Runs only once the new files are written, so a run stopped halfway keeps the earlier text.
+    """
     whole = f"text_{stem}.md"
     for old in out_dir.glob("text_*.md"):
         number = old.name[len(f"text_{stem}_"):-len(".md")]
         chapter = old.name.startswith(f"text_{stem}_") and number.isdigit()
-        if old.name == whole or chapter:
+        if (old.name == whole or chapter) and old.stat().st_mtime < older_than:
             old.unlink()
 
 
@@ -191,8 +195,10 @@ def _extract_one(handler, path, out_dir, cfg, counter):
     """Announce a file the moment a worker picks it up, then extract it."""
     ui.info(f"{counter} {path.name}")
     items.announce("start", path.name)
-    _clear_outputs(out_dir, path.stem)
-    return handler(path, out_dir, cfg)
+    started = time.time()
+    outcome = handler(path, out_dir, cfg)
+    _clear_outputs(out_dir, path.stem, started)
+    return outcome
 
 
 def _live(text: str) -> None:
@@ -235,11 +241,12 @@ def _run_ocr_phase(step_label: str, files: list, out_dir: Path, cfg: dict) -> li
         name = path.name
         ui.info(f"[{i}/{n}] {name}: OCR starting…")
         items.announce("start", name)
-        _clear_outputs(out_dir, path.stem)
+        started = time.time()
 
         try:
             report = functools.partial(_report_progress, i, name, n)
             outcome = workers.extract_ocr(path, out_dir, cfg, progress=report)
+            _clear_outputs(out_dir, path.stem, started)
             result, warnings = outcome["result"], outcome["warnings"]
             _live_clear()
             ui.ok(f"[{i}/{n}] {name}: {result}")

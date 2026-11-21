@@ -48,6 +48,7 @@ def _add_eval_parsers(sub) -> None:
     lc.add_argument("-i", "--input", help="Folder of PDFs (default: selection.tsv "
                     "in data/eval/chapters)")
     sub.add_parser("score-chapters", help="Score chapter detection against corrected gold files")
+    sub.add_parser("score-marks", help="Score chapter detection against the chapter starts marked in the console")
     sub.add_parser("label-refine",
                    help="Create correctable unit gold files from current chapter files")
     sub.add_parser("score-refine", help="Score markdown refinement against corrected gold files")
@@ -74,6 +75,7 @@ def _dispatch(args, cfg):
         "score": lambda: eval_cmd.score(cfg),
         "label-chapters": lambda: eval_cmd.label_chapters(cfg, args.input),
         "score-chapters": lambda: eval_cmd.score_chapters(cfg),
+        "score-marks": lambda: eval_cmd.score_marks(cfg),
         "label-refine": lambda: eval_cmd.label_refine(cfg),
         "score-refine": lambda: eval_cmd.score_refine(cfg),
     }

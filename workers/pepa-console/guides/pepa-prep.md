@@ -7,9 +7,13 @@ volumes. It runs on your computer and calls no model.
 
 Each PDF takes one of three routes. A paper becomes one text file. A long PDF is treated as a book
 and split into one file per chapter, using its bookmarks, its table of contents or its chapter
-headings. Front matter, the pages a book numbers in roman numerals, is left out. A scan is read
-with Tesseract first. Headers, footers, page numbers and reference lists
+headings. Front matter, the pages a book numbers in roman numerals, is left out of the chapter
+files. A scan is read with Tesseract first. Headers, footers, page numbers and reference lists
 are removed.
+
+Every document is also kept whole in the **complete** folder under **Prepared text**, front matter
+and left-out pages included, each marked by what it is. The other workers read only the chapter
+files.
 
 ## Use it
 

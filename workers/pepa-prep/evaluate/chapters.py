@@ -6,16 +6,18 @@ import re
 import statistics
 from pathlib import Path
 
-from extract import pdf
+from extract import marks, pdf
 from extract.categorise import route, scan_one
 from extract.chapter import detect_chapters
 from extract.text import doc_dims, doc_lines, doc_stats
+from extract.workers import drop_front_matter
 
 _ROOT = Path(__file__).parent.parent
 _EVAL_DIR = _ROOT / "data" / "eval"
 GOLD_DIR = _EVAL_DIR / "chapters"
 SELECTION = GOLD_DIR / "selection.tsv"
 REPORT = _EVAL_DIR / "chapters_report.md"
+MARKS_REPORT = _EVAL_DIR / "marks_report.md"
 
 _SUFFIX = ".chapters.md"
 TOLERANCE = 1
@@ -45,7 +47,9 @@ def selection(input_folder: Path) -> list:
 
 
 def predict_book(path: Path, cfg: dict) -> dict:
-    """Run the production routing + chapter detector on one PDF.
+    """Run the production routing + chapter detector on one PDF, as preparing it does.
+
+    The user's left-out and contents pages are hints, as when the book is prepared; their marked starts are not used.
 
     Args:
         path: Source PDF.
@@ -61,15 +65,68 @@ def predict_book(path: Path, cfg: dict) -> dict:
     r = route(n, fraction, cfg)
     if r != "book":
         return {"name": path.stem, "route": r, "bounds": [], "meta": {"strategy": "none"}}
+    hints = {
+        "left_out": {page - 1 for page in marks.left_out_pages(path.stem)},
+        "contents": [page - 1 for page in marks.contents_pages(path.stem)],
+    }
     doc = pdf.open_pdf(path)
     try:
         pages = doc_lines(doc, range(pdf.page_count(doc)))
         dims = doc_dims(doc, range(pdf.page_count(doc)))
-        detected = detect_chapters(doc, pages, dims, doc_stats(pages), cfg)
-        bounds, meta = detected["bounds"], detected["meta"]
+        stats = doc_stats(marks.blank_left_out(path.stem, pages, []))
+        detected = detect_chapters(doc, pages, dims, stats, dict(cfg, marked_pages=hints))
+        bounds, meta = drop_front_matter(doc, detected["bounds"]), detected["meta"]
     finally:
         pdf.close_pdf(doc)
     return {"name": path.stem, "route": r, "bounds": bounds, "meta": meta}
+
+
+def marked_books() -> list:
+    """Every book with chapter starts the user marked in the console, as {"stem", "starts"}, starts as 0-based pages."""
+    books = []
+    for path in sorted(marks.MARKS_DIR.glob("*.json")):
+        starts = marks.marked_starts(path.stem)
+        if starts:
+            books.append({"stem": path.stem, "starts": [page - 1 for page in starts]})
+    return books
+
+
+def find_pdf(input_folder: Path, stem: str):
+    """The PDF named after `stem` in the input folder or any folder inside it, or None."""
+    for path in input_folder.rglob("*.pdf"):
+        if path.stem == stem:
+            return path
+    return None
+
+
+def grade_marked(pdf_path: Path, starts: list, cfg: dict) -> dict:
+    """Score detection alone against the chapter starts the user marked in one book.
+
+    Returns:
+        {"result": score dict or None, "note": explanation when result is None}.
+    """
+    pred = predict_book(pdf_path, cfg)
+    if pred["route"] != "book":
+        return {"result": None, "note": f"route is {pred['route']}: chapter detection only runs on the book route"}
+    pages = [b["page"] for b in pred["bounds"]] or [0]
+    res = score(starts, pages)
+    res["strategy"] = pred["meta"]["strategy"]
+    res["offset"] = pred["meta"].get("offset")
+    res["verified"] = pred["meta"].get("verified")
+    res["notes"] = pred["meta"].get("notes", [])
+    res["missed_pages"] = missed(starts, pages)
+    res["spurious_pages"] = missed(pages, starts)
+    return {"result": res, "note": ""}
+
+
+def missed(gold: list, pred: list, tol: int = TOLERANCE) -> list:
+    """The 1-based pages in `gold` with no page in `pred` within ±tol, for reading what a detector got wrong."""
+    found = []
+    for page in sorted(gold):
+        near = [other for other in pred if abs(other - page) <= tol]
+        if not near:
+            found.append(page + 1)
+    return found
 
 
 def write_gold(pred: dict) -> dict:
@@ -160,7 +217,7 @@ def aggregate(scores: list) -> dict:
     }
 
 
-def write_report(rows: list) -> None:
+def write_report(rows: list, path: Path = REPORT) -> None:
     agg = aggregate([r for _, r in rows])
     out = [
         "# Chapter detection report",
@@ -186,4 +243,5 @@ def write_report(rows: list) -> None:
             f"{r['precision'] * 100:.0f} | {r['recall'] * 100:.0f} | "
             f"{r['f1'] * 100:.1f} | {r['exact'] * 100:.0f} | {ver} | {off} | {notes} |"
         )
-    REPORT.write_text("\n".join(out) + "\n", encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")

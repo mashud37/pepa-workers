@@ -43,6 +43,8 @@ _ARABIC_RE = re.compile(r"^\d{1,4}$")
 _ROMAN_RE = re.compile(r"^[ivxlcdm]{1,7}$", re.IGNORECASE)
 _FOLIO_RE = re.compile(r"^\d{1,4}$")
 _PART_RE = re.compile(r"^(?:part|teil|unit)\b", re.IGNORECASE)
+# A capital roman numeral leading an entry, "II The Purpose", which marks a part when other entries carry arabic numbers.
+_ROMAN_LEAD_RE = re.compile(r"^[IVXLC]{1,6}[.:)]?\s")
 _DOTTED_RE = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){0,3})[.:)]?\s")
 _ORDINAL_RE = re.compile(
     r"^(?:(?:chapter|kapitel)\s+\S|[ivxlcdm]{1,7}[.:)]?\s|(?:" + _NUM_WORDS + r")[.:)]?\s)",
@@ -210,10 +212,30 @@ def is_toc_page(page: list, width: float, page_count: int, toc_words: set) -> bo
     return len(entries) >= min_rows and len(entries) >= _ROW_DENSITY * len(rows)
 
 
+def _continuation_entries(rows: list, page_count: int) -> dict:
+    """A short page carrying on a contents list: every row a title with its page number after it, rising.
+
+    Returns:
+        Row index → parsed entry, or {} when the page is not such a page.
+    """
+    entries = {}
+    for i, row in enumerate(rows):
+        entry = _loose_entry(row, page_count)
+        if entry is None:
+            return {}
+        entries[i] = entry
+    arabic = [entry["no"] for entry in entries.values() if not entry["roman"]]
+    if len(arabic) < 2 or _inversions(arabic) > 0:
+        return {}
+    return entries
+
+
 def _extends(page: list, width: float, page_count: int) -> bool:
     rows = _rows(page)
     if not rows or _has_veto(rows):
         return False
+    if _continuation_entries(rows, page_count):
+        return True
     entries = _page_entries(rows, width, page_count)
     return len(entries) >= _EXTEND_MIN_ROWS and len(entries) >= _ROW_DENSITY * len(rows)
 
@@ -286,12 +308,18 @@ def _numbered_depth(title: str) -> int | None:
 def _assign_levels(entries: list) -> None:
     """Level 0 = part/unit rows, 1 = chapters, 2+ = subsections.
 
-    Numbered rows get their numbering depth. Unnumbered rows are chapter-level
+    Numbered rows get their numbering depth; roman-numbered rows are parts when
+    other rows carry arabic numbers. Unnumbered rows are chapter-level
     when the ToC has no numbering at all, when they sit before the first or
     after the last numbered row (front/back matter), or when bold marks them
     out among mostly non-bold rows; otherwise they are subsections.
     """
     depths = [_numbered_depth(e["title"]) for e in entries]
+    roman_led = [i for i, e in enumerate(entries) if _ROMAN_LEAD_RE.match(e["title"].strip())]
+    arabic_led = [e for e in entries if _DOTTED_RE.match(e["title"].strip())]
+    if len(roman_led) >= 2 and len(arabic_led) >= 2:
+        for i in roman_led:
+            depths[i] = 0
     numbered = [i for i, d in enumerate(depths) if d is not None and d >= 1]
     bold_minority = sum(1 for e in entries if e["bold"]) < 0.5 * len(entries)
     for i, e in enumerate(entries):
@@ -316,6 +344,8 @@ def parse_entries(pages: list, toc_range: range, widths: list,
     for pno in toc_range:
         rows = _rows(pages[pno])
         page_entries = _page_entries(rows, widths[pno], len(pages))
+        if not page_entries and pno != toc_range.start:
+            page_entries = _continuation_entries(rows, len(pages))
         for i, row in enumerate(rows):
             if _is_furniture(row["text"], toc_words):
                 continue

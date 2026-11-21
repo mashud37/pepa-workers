@@ -1,7 +1,7 @@
 """Per-file extraction workers for straight, book, and OCR routes."""
 from pathlib import Path
 
-from . import marks, pdf, toc
+from . import complete, marks, pdf, toc
 from .chapter import detect_chapters, split_into_chapters, write_chapters
 from .ocr import ocr_pages
 from .tables import doc_tables
@@ -40,6 +40,32 @@ def _resolve_chapters(chapters: list, whole: list, cfg: dict, count: int, unit: 
     return {"chapters": chapters, "warnings": []}
 
 
+def write_whole(stem: str, out_dir: Path, source: dict) -> None:
+    """Write the whole document to its complete file, each set-aside stretch under a line naming its kind.
+
+    Args:
+        source: "pages" and "tables" for every page, the "stats" and "keys" the chapters were segmented with,
+            and "first_start", the page counted from 1 where the first chapter starts.
+    """
+    roles = complete.page_roles(stem, len(source["pages"]), source["first_start"])
+    parts = []
+    for run in complete.role_runs(roles):
+        start, end = run["first"] - 1, run["last"]
+        elements = segment(source["pages"][start:end], source["stats"], source["keys"], source["tables"][start:end])
+        parts.append(complete.run_heading(run) + render(elements))
+    complete.write_complete(stem, out_dir, parts)
+
+
+def write_whole_ocr(stem: str, out_dir: Path, every_page: list, first_start: int) -> None:
+    """Write a scanned document whole to its complete file, from the OCR text of every page."""
+    roles = complete.page_roles(stem, len(every_page), first_start)
+    parts = []
+    for run in complete.role_runs(roles):
+        elements = text_to_elements(every_page[run["first"] - 1:run["last"]])
+        parts.append(complete.run_heading(run) + render(elements))
+    complete.write_complete(stem, out_dir, parts)
+
+
 def extract_straight(path: Path, out_dir: Path, cfg: dict) -> dict:
     """Extract a single-file, born-digital PDF straight to markdown.
 
@@ -48,14 +74,18 @@ def extract_straight(path: Path, out_dir: Path, cfg: dict) -> dict:
     """
     doc = pdf.open_pdf(path)
     try:
-        pages = marks.blank_left_out(path.stem, doc_lines(doc, range(pdf.page_count(doc))), [])
-        tables = marks.blank_left_out(path.stem, doc_tables(path, doc, range(pdf.page_count(doc))), [])
+        every_page = doc_lines(doc, range(pdf.page_count(doc)))
+        every_table = doc_tables(path, doc, range(pdf.page_count(doc)))
     finally:
         pdf.close_pdf(doc)
+    pages = marks.blank_left_out(path.stem, every_page, [])
+    tables = marks.blank_left_out(path.stem, every_table, [])
     stats = doc_stats(pages)
-    md = strip_references(render(segment(pages, stats, drop_keys(pages), tables)))
+    keys = drop_keys(pages)
+    md = strip_references(render(segment(pages, stats, keys, tables)))
     dest = out_dir / f"text_{path.stem}.md"
     dest.write_text(md, encoding="utf-8")
+    write_whole(path.stem, out_dir, {"pages": every_page, "tables": every_table, "stats": stats, "keys": keys, "first_start": 1})
     return {"result": f"one file, {len(md):,} characters", "warnings": []}
 
 
@@ -91,7 +121,8 @@ def extract_book(path: Path, out_dir: Path, cfg: dict) -> dict:
         every_page = doc_lines(doc, range(page_count))
         pages = marks.blank_left_out(path.stem, every_page, [])
         dims = doc_dims(doc, range(page_count))
-        tables = marks.blank_left_out(path.stem, doc_tables(path, doc, range(page_count)), [])
+        every_table = doc_tables(path, doc, range(page_count))
+        tables = marks.blank_left_out(path.stem, every_table, [])
         stats = doc_stats(pages)
         dk = drop_keys(pages)
         marked_pages = {
@@ -125,6 +156,8 @@ def extract_book(path: Path, out_dir: Path, cfg: dict) -> dict:
         chapters, warnings = resolved["chapters"], resolved["warnings"]
     warnings = [f"{meta['strategy']}: {w}" for w in meta["notes"]] + warnings
     result = write_chapters(path.stem, out_dir, chapters)
+    first_start = found[0] if found else 1
+    write_whole(path.stem, out_dir, {"pages": every_page, "tables": every_table, "stats": stats, "keys": dk, "first_start": first_start})
     if meta["strategy"] == "marked":
         result += " from your marks"
     elif len(chapters) >= 2:
@@ -150,6 +183,8 @@ def extract_ocr(path: Path, out_dir: Path, cfg: dict, progress=None) -> dict:
     if not starts:
         starts = from_contents
         strategy = "toc"
+    first_start = starts[0] + 1 if starts else 1
+    write_whole_ocr(path.stem, out_dir, every_page, first_start)
     if starts:
         chapters = [text_to_elements(pages[a:z]) for a, z in zip(starts, starts[1:] + [len(pages)])]
         chapters = [chapter for chapter in chapters if chapter]

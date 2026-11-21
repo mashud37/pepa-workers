@@ -28,6 +28,18 @@ def left_out_pages(stem):
     return set(json.loads(path.read_text(encoding="utf-8")).get("skip", []))
 
 
+def page_kinds(stem):
+    """What the user said each left-out page is, such as "notes", by PDF page counted from 1."""
+    path = MARKS_DIR / f"{stem}.json"
+    if not path.exists():
+        return {}
+    kinds = json.loads(path.read_text(encoding="utf-8")).get("kinds", {})
+    by_page = {}
+    for page, kind in kinds.items():
+        by_page[int(page)] = kind
+    return by_page
+
+
 def contents_pages(stem):
     """The left-out PDF pages the user marked as the printed table of contents, sorted, counted from 1."""
     path = MARKS_DIR / f"{stem}.json"

@@ -178,6 +178,51 @@ def score_chapters(cfg: dict) -> None:
     ui.ok(f"Report: {chapters.REPORT}")
 
 
+def score_marks(cfg: dict) -> None:
+    books = chapters.marked_books()
+    if not books:
+        raise SystemExit("No marked books yet. Mark chapter starts on a book's Chapters page in the console first.")
+
+    ui.step("Plan")
+    ui.info(f"Step 1/1: Run chapter detection on {len(books)} marked book(s) and compare it with your marks")
+    ui.info(f"Match score: how closely detected starts line up with your marks, within ±{chapters.TOLERANCE} page")
+    ui.info(f"Report: {chapters.MARKS_REPORT.resolve()}")
+
+    ui.step(f"Step 1/1: Score  [{len(books)} book(s)]")
+    rows = []
+    for i, book in enumerate(books, 1):
+        ui.info(f"[{i}/{len(books)}] {_trunc(book['stem'])}")
+        pdf_path = chapters.find_pdf(Path(cfg["input_folder"]), book["stem"])
+        if pdf_path is None:
+            ui.warn("    skipped: the PDF is not in the input folder")
+            continue
+        try:
+            graded = chapters.grade_marked(pdf_path, book["starts"], cfg)
+        except Exception as e:
+            ui.error(f"    {e}")
+            continue
+        if graded["result"] is None:
+            ui.warn(f"    skipped: {graded['note']}")
+            continue
+        res = graded["result"]
+        rows.append((book["stem"], res))
+        ui.ok(f"    {res['strategy']}: match score {res['f1'] * 100:.1f}%  ({res['n_pred']} found / {res['n_gold']} marked)")
+        if res["missed_pages"]:
+            ui.info(f"    missed pages: {', '.join(str(page) for page in res['missed_pages'])}")
+        if res["spurious_pages"]:
+            ui.info(f"    spurious pages: {', '.join(str(page) for page in res['spurious_pages'])}")
+
+    ui.step("Done")
+    if not rows:
+        ui.warn("Nothing scored: none of the marked books could be found and read on the book route.")
+        return
+    chapters.write_report(rows, chapters.MARKS_REPORT)
+    agg = chapters.aggregate([r for _, r in rows])
+    ui.ok(f"Overall match score: {agg['f1'] * 100:.1f}%  ·  exact page {agg['exact'] * 100:.1f}%  ·  "
+          f"{agg['over']} spurious  {agg['under']} missed")
+    ui.ok(f"Report: {chapters.MARKS_REPORT}")
+
+
 def label_refine(cfg: dict) -> None:
     groups = book_groups(Path(cfg["output_folder"]) / "text")
     refine_eval.ensure_dirs()

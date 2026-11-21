@@ -40,6 +40,8 @@ def _evaluation_actions() -> list:
          eval_cmd.label_chapters),
         ("Score chapter detection", "grade chapter boundaries against corrected gold",
          eval_cmd.score_chapters),
+        ("Score against your marks", "grade chapter boundaries against starts marked in the console",
+         eval_cmd.score_marks),
         ("Label refine gold", "create correctable unit gold files from chapter files",
          eval_cmd.label_refine),
         ("Score refinement", "grade markdown refinement against corrected gold",
