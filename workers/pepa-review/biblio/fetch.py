@@ -52,6 +52,8 @@ def works_to_fetch(force):
 
     The console's lists leave out the works set aside, and keep only the ticked ones when it names them.
     """
+    if not config.corpus_dir().exists():
+        return {}
     skipped = listed_works("PEPA_EXCLUDE_FILE") or set()
     only = listed_works("PEPA_ONLY_FILE")
     known = set()
@@ -208,6 +210,8 @@ def fetch(records, force, paid_search):
     works = works_to_fetch(force)
     ui.header("Look up citations on OpenAlex")
     ui.info(f"{len(works)} work(s) to look up; {len(records)} reference record(s)")
+    if not config.corpus_dir().exists():
+        ui.info("No paper is summarised yet; citations are looked up for summarised papers.")
     order = "the DOI on its own pages, your Zotero references, Crossref"
     if paid_search:
         order += ", then a paid OpenAlex title search"
