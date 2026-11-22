@@ -28,24 +28,23 @@
     </div>
 
     <div class="route-fields when-server">
-      <div class="field wide"><span>Server address</span>
+      <label class="field wide when-openai"><span>OpenAI API key</span>
+        <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
+        <small class="hint">Stored on this computer only.</small>
+      </label>
+      <div class="field wide when-computer"><span>Server address</span>
         <div class="combo">
-          <input type="text" name="all|base_url" value="{{ every.base_url }}" placeholder="https://… ending in /v1" data-address>
+          <input type="text" name="all|base_url" value="{% if every.route == 'computer' %}{{ every.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
           <button type="button" class="text" data-pick-address>Choose</button>
         </div>
-        <small class="hint when-computer">Start the program first; a server on this computer needs no key.</small>
-        <small class="hint when-cloud">Choose a server deployed with pepa-host; its key is stored by itself.</small>
+        <small class="hint">Start the program first; a server on this computer needs no key.</small>
       </div>
       <div class="field"><span>Model</span>
         <div class="combo">
-          <input type="text" name="all|model|server" value="{% if every.route not in ['', 'claude'] %}{{ every.model }}{% endif %}" placeholder="For example qwen3:8b" data-model-name>
+          <input type="text" name="all|model|server" value="{% if every.route not in ['', 'claude'] %}{{ every.model }}{% endif %}" placeholder="Show models lists them" data-model-name>
           <button type="button" class="text" data-list-models data-app="all" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
         </div>
       </div>
-      <label class="field when-service"><span>API key for this service</span>
-        <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
-        <small class="hint">Stored on this computer only.</small>
-      </label>
     </div>
   </section>
 
@@ -66,10 +65,16 @@
         <small class="hint">Stored on this computer only.</small>
       </label>
     </div>
-    <div class="route-fields when-embed-server">
-      <div class="field wide"><span>Server address</span>
+    <div class="route-fields when-embed-openai">
+      <label class="field wide"><span>OpenAI API key</span>
+        <input type="password" name="key|PEPA_EMBED_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_EMBED_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
+        <small class="hint">Stored on this computer only.</small>
+      </label>
+    </div>
+    <div class="route-fields when-embed-model">
+      <div class="field wide when-embed-server"><span>Server address</span>
         <div class="combo">
-          <input type="text" name="embedding|base_url" value="{{ page.embedding.base_url }}" placeholder="https://… ending in /v1" data-address>
+          <input type="text" name="embedding|base_url" value="{% if page.embedding.provider == 'openai-compatible' %}{{ page.embedding.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
           <button type="button" class="text" data-pick-address>Choose</button>
         </div>
       </div>
@@ -79,9 +84,6 @@
           <button type="button" class="text" data-list-models data-app="embedding" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
         </div>
       </div>
-      <label class="field"><span>API key, for a hosted service</span>
-        <input type="password" name="key|PEPA_EMBED_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_EMBED_API_KEY %}Saved. Paste a new one to replace it{% else %}None needed on this computer{% endif %}">
-      </label>
     </div>
   </section>
 
@@ -110,16 +112,16 @@
       </div>
 
       <div class="route-fields when-server">
-        <div class="field wide"><span>Server address</span>
+        <div class="field wide when-computer"><span>Server address</span>
           <div class="combo">
-            <input type="text" name="{{ app.name }}|base_url" value="{{ app.chosen.base_url }}" placeholder="https://… ending in /v1" data-address>
+            <input type="text" name="{{ app.name }}|base_url" value="{% if app.chosen.route == 'computer' %}{{ app.chosen.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
             <button type="button" class="text" data-pick-address>Choose</button>
           </div>
         </div>
         {% for slot in app.slots %}
         <div class="field"><span>{{ slot.label }}</span>
           <div class="combo">
-            <input type="text" name="{{ app.name }}|{{ slot.setting }}|server" value="{% if app.chosen.route not in ['', 'claude'] %}{{ app.chosen[slot.setting] }}{% endif %}" placeholder="{% if slot.setting == 'quality_model' %}Same as the other{% else %}For example qwen3:8b{% endif %}" data-model-name>
+            <input type="text" name="{{ app.name }}|{{ slot.setting }}|server" value="{% if app.chosen.route not in ['', 'claude'] %}{{ app.chosen[slot.setting] }}{% endif %}" placeholder="{% if slot.setting == 'quality_model' %}Same as the other{% else %}Show models lists them{% endif %}" data-model-name>
             <button type="button" class="text" data-list-models data-app="{{ app.name }}" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
           </div>
           <small class="hint">{{ slot.help }}</small>

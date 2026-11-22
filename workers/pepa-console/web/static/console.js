@@ -24,9 +24,7 @@ const THEME_NAMES = {
   dark: "Theme: dark",
 };
 const ADDRESS_GROUPS = {
-  service: "Services",
   computer: "On this computer",
-  cloud: "Your own cloud",
 };
 const MENU_STEPS = {
   ArrowDown: 1,
@@ -459,7 +457,7 @@ function describeEstimate(app, data, options) {
   if (select) {
     select.querySelector('option[value="batch"]').hidden = !("batch" in data.seconds);
   }
-  if (mode === "" || mode === "auto") {
+  if (mode === "" || mode === "auto" || !(mode in data.seconds)) {
     mode = data.auto;
   }
   const count = `${data.papers.toLocaleString()} item${data.papers === 1 ? "" : "s"}`;
@@ -1572,13 +1570,8 @@ function showSelectMenu(button) {
 
 function showAddressMenu(button) {
   const addresses = JSON.parse(document.getElementById("addresses").textContent);
-  const checked = button.closest(".model-scope").querySelector('input[type="radio"]:checked');
-  const route = checked ? checked.value : "";
   const groups = [];
   for (const name in ADDRESS_GROUPS) {
-    if (route && route !== name) {
-      continue;
-    }
     const items = [];
     for (const address of addresses[name]) {
       items.push({value: address.value, label: address.label, detail: address.value});
@@ -1587,22 +1580,38 @@ function showAddressMenu(button) {
       groups.push({label: ADDRESS_GROUPS[name], items: items});
     }
   }
-  if (groups.length === 0) {
-    showMessage("No server deployed yet. Deploy one from pepa-host's page.");
-    return;
-  }
   const input = button.closest(".combo").querySelector("input");
   openMenu(button, groups, input.value, function (value) {
     input.value = value;
   });
 }
 
+function chosenRoute(card) {
+  const checked = card.querySelector('input[type="radio"]:checked');
+  if (checked && checked.value) {
+    return checked.value;
+  }
+  const provider = card.querySelector('select[name="embedding|provider"]');
+  if (provider && provider.value === "openai") {
+    return "openai";
+  }
+  if (provider) {
+    return "computer";
+  }
+  const every = document.querySelector('input[name="all|route"]:checked');
+  return every ? every.value : "";
+}
+
 async function showModelMenu(button) {
   const input = button.closest(".combo").querySelector("input");
   const form = new FormData();
   form.append("token", document.querySelector('input[name="token"]').value);
+  const card = button.closest(".model-card");
   form.append("app", button.dataset.app);
-  form.append("base_url", button.closest(".model-scope").querySelector("[data-address]").value);
+  form.append("route", chosenRoute(card));
+  form.append("base_url", card.querySelector("[data-address]").value);
+  const keyField = card.querySelector("[data-model-key]");
+  form.append("key", keyField ? keyField.value : "");
   const label = button.textContent;
   button.textContent = "Looking…";
   button.disabled = true;

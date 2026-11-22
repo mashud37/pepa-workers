@@ -1,4 +1,5 @@
 """Call any server that accepts OpenAI's chat format, such as DeepSeek, Kimi, Qwen, Ollama or vLLM, through OpenAI's own library."""
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,9 @@ NO_KEY = "no-key"
 CLOUD_RUN_HOST = ".run.app"
 # Ollama's own port: a model it serves thinks before answering unless asked not to, which on a laptop's processor takes minutes.
 OLLAMA_PORT = ":11434"
+OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v1")
+# OpenAI's reasoning models count their thinking in the output limit, so they get this much more room.
+OPENAI_REASONING_TOKENS = 16000
 SIGN_IN_SECONDS = 1800
 
 _lock = threading.Lock()
@@ -58,6 +62,13 @@ def cloud_run_headers(base_url):
         return {"X-Serverless-Authorization": f"Bearer {_sign_in['token']}"}
 
 
+def output_limit(base_url, max_tokens):
+    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens."""
+    if base_url.rstrip("/") == OPENAI_ADDRESS:
+        return {"max_completion_tokens": max_tokens + OPENAI_REASONING_TOKENS}
+    return {"max_tokens": max_tokens}
+
+
 def thinking_off(base_url):
     """The request field that turns thinking off on an Ollama server, or nothing for any other server, which may not know it."""
     if OLLAMA_PORT in base_url:
@@ -85,7 +96,7 @@ def _send(client, connection, model, messages, max_tokens):
         reply = client.chat.completions.create(
             model=model,
             messages=messages,
-            max_tokens=max_tokens,
+            **output_limit(connection["base_url"], max_tokens),
             extra_headers=cloud_run_headers(connection["base_url"]),
             extra_body=thinking_off(connection["base_url"]),
         )

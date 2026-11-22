@@ -77,8 +77,7 @@
     {% if key_sources %}
     <a class="chip chip-link" href="{{ url_for('console.models_page') }}#keys">{% if assigned %}Key: {{ assigned | join(", ") }}{% else %}No key chosen{% endif %}</a>
     {% endif %}
-    <a class="button tonal" href="{{ url_for('console.guide_page', name=app.name) }}">How it works</a>
-    {% if app.name == "pepa-prep" %}<a class="button filled" href="{{ url_for('console.library') }}#papers">Mark chapters</a>{% endif %}
+    {% if has_guide %}<a class="button tonal" href="{{ url_for('console.guide_page', name=app.name) }}">How it works</a>{% endif %}
   </div>
 </div>
 

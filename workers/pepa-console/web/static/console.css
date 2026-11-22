@@ -230,12 +230,12 @@ input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-
 /* Only the fields the chosen route needs are shown. */
 .route-fields { display: none; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
 .model-card:has(input[value="claude"]:checked) .when-claude { display: grid; animation: rise 0.25s var(--ease); }
-.model-card:has(input[value="service"]:checked) .when-server,
+.model-card:has(input[value="openai"]:checked) .when-server,
 .model-card:has(input[value="computer"]:checked) .when-server,
-.model-card:has(input[value="cloud"]:checked) .when-server,
-.embedding-card:has(option[value="openai-compatible"]:checked) .when-embed-server { display: grid; animation: rise 0.25s var(--ease); }
+.embedding-card:has(option[value="openai"]:checked) .when-embed-openai,
+.embedding-card:has(option[value="openai"]:checked) .when-embed-model,
+.embedding-card:has(option[value="openai-compatible"]:checked) .when-embed-model { display: grid; animation: rise 0.25s var(--ease); }
 .embedding-card:has(option[value="gemini"]:checked) .when-embed-gemini { display: grid; animation: rise 0.25s var(--ease); }
-.model-card:has(input[value="service"]:checked) .field.when-service { display: flex; }
 .per-worker { margin: 8px 0 16px; }
 .per-worker > summary { padding: 12px 0; color: var(--text-secondary); font-weight: 500; cursor: pointer; }
 details[open].per-worker > summary { background: none; }
@@ -244,11 +244,10 @@ details[open].per-worker > summary { background: none; }
 .gate .supporting { margin: 0; max-width: 60ch; }
 .gate-body[inert] { opacity: 0.45; }
 .embedding-note { margin: 16px 0 0; }
-.when-service, .when-computer, .when-cloud { display: none; }
-.model-card:has(input[value="service"]:checked) .when-service,
+.when-openai, .when-computer, .when-embed-server { display: none; }
+.model-card:has(input[value="openai"]:checked) .when-openai,
 .model-card:has(input[value="computer"]:checked) .when-computer,
-.model-card:has(input[value="cloud"]:checked) .when-cloud { display: block; }
-.model-card:has(input[value="cloud"]:checked) .when-server [data-pick-address] { display: none; }
+.embedding-card:has(option[value="openai-compatible"]:checked) .when-embed-server { display: flex; }
 
 /* The console's own dropdown: a button showing the choice, and a menu of options with a line of detail each. */
 .select-button { justify-content: space-between; width: 100%; height: 44px; padding: 0 10px 0 14px; border: 1px solid var(--outline-strong); border-radius: 8px; background: var(--surface) var(--chevron-down) right 10px center / 20px no-repeat; color: var(--text); font-weight: 400; text-align: left; }

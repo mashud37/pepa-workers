@@ -456,6 +456,7 @@ def app_page(name):
         paths=folders.path_choices(places),
         places=places,
         settings=options.card_view(name),
+        has_guide=name in documents.guide_names(),
     )
 
 
@@ -723,11 +724,11 @@ def models_save():
 @bp.route("/models/list", methods=["POST"])
 def models_list():
     try:
-        names = models.list_models(request.form.get("app", ""), request.form.get("base_url", "").strip())
+        names = models.list_models(request.form.get("app", ""), request.form.get("route", ""), request.form.get("base_url", "").strip(), request.form.get("key", "").strip())
     except ValueError as error:
         return jsonify({"error": str(error)})
     if not names:
-        return jsonify({"error": "The server lists no models. Download one first, for example with ollama pull."})
+        return jsonify({"error": "No models are listed for this choice. On this computer, download one first, for example with ollama pull."})
     return jsonify({"models": names})
 
 
