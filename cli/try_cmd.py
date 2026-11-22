@@ -48,7 +48,12 @@ def move_profile_aside():
 def fresh_environment():
     """Make an empty virtual environment for the trial and return the python inside it."""
     if TRIAL_ENVIRONMENT.exists():
-        shutil.rmtree(TRIAL_ENVIRONMENT)
+        try:
+            shutil.rmtree(TRIAL_ENVIRONMENT)
+        except PermissionError:
+            raise SystemExit(
+                "The trial is still running somewhere: close every window running pepa-console from it, then run try again."
+            ) from None
     TRIAL_FOLDER.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, "-m", "venv", str(TRIAL_ENVIRONMENT)], check=True)
     if os.name == "nt":
@@ -91,6 +96,11 @@ def open_trial_window(wheel):
 
 def run(fresh=False):
     """Build the development wheel, install it in a clean environment, and open a window to try it in."""
+    if Path(sys.prefix).resolve() == TRIAL_ENVIRONMENT.resolve():
+        raise SystemExit(
+            "This window runs the trial's own Python, which try replaces. "
+            "Run python manage.py try from an ordinary PowerShell window in projects/pepa-workers."
+        )
     ui.step("Plan")
     ui.info("Step 1/4: Build the development wheel from the working tree")
     ui.info("Step 2/4: Move the old profile aside" if fresh else "Step 2/4: Keep the profile from the last trial")
