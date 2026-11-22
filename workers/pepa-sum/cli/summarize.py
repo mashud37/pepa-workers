@@ -270,7 +270,8 @@ def _select_mode(n, override=None):
     honoured; otherwise `auto` picks the fastest estimate."""
     wanted = (override or config.load('MODE') or "auto").lower()
     if wanted == "batch" and config.load('BACKEND') != "anthropic":
-        raise SystemExit("Batch mode requires the anthropic backend.")
+        ui.warn("Batch runs only with Claude, so this run picks the fastest other way.")
+        wanted = "auto"
     if wanted in ("serial", "parallel", "batch"):
         return wanted
     if wanted != "auto":
