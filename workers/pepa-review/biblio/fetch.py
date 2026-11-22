@@ -1,4 +1,4 @@
-"""Look each summarised paper up on OpenAlex, free sources first, and store what it finds in biblio.db.
+"""Look each prepared paper up on OpenAlex, free sources first, and store what it finds in biblio.db.
 Reviews anchor debates on it; the console reads citations.json.
 """
 import json
@@ -11,7 +11,6 @@ from biblio.references import TITLE_SHARE, export_doi, has_author, same_title
 from biblio.schema import connect, ensure_schema
 from biblio.sources import crossref_dois, openalex_by_doi, openalex_by_title, own_dois
 from cli import ui
-from corpus.metadata import work_list
 
 # OpenAlex list price for one title search; lookups by DOI and Crossref searches are free.
 SEARCH_DOLLARS = 0.001
@@ -47,13 +46,18 @@ def listed_works(variable):
     return {Path(name).stem for name in names}
 
 
+def prepared_bases():
+    """The name of every paper pepa-prep has prepared, from its text files named `text_<name>.md`."""
+    if not config.TEXT_DIR.exists():
+        return []
+    return sorted(path.stem.removeprefix("text_") for path in config.TEXT_DIR.glob("text_*.md"))
+
+
 def works_to_fetch(force):
     """Each work still to look up, with the paper names it covers: a book once for all its chapters.
 
     The console's lists leave out the works set aside, and keep only the ticked ones when it names them.
     """
-    if not config.corpus_dir().exists():
-        return {}
     skipped = listed_works("PEPA_EXCLUDE_FILE") or set()
     only = listed_works("PEPA_ONLY_FILE")
     known = set()
@@ -63,13 +67,13 @@ def works_to_fetch(force):
         known = {row["base"] for row in con.execute("SELECT base FROM works").fetchall()}
         con.close()
     works = {}
-    for paper in work_list():
-        work = work_of(paper["base"])
-        if paper["base"] in known or work in skipped:
+    for base in prepared_bases():
+        work = work_of(base)
+        if base in known or work in skipped:
             continue
         if only is not None and work not in only:
             continue
-        works.setdefault(work, []).append(paper["base"])
+        works.setdefault(work, []).append(base)
     return works
 
 
@@ -210,8 +214,8 @@ def fetch(records, force, paid_search):
     works = works_to_fetch(force)
     ui.header("Look up citations on OpenAlex")
     ui.info(f"{len(works)} work(s) to look up; {len(records)} reference record(s)")
-    if not config.corpus_dir().exists():
-        ui.info("No paper is summarised yet; citations are looked up for summarised papers.")
+    if not config.TEXT_DIR.exists():
+        ui.info("No paper is prepared yet; citations are looked up for prepared papers.")
     order = "the DOI on its own pages, your Zotero references, Crossref"
     if paid_search:
         order += ", then a paid OpenAlex title search"
