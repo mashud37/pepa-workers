@@ -14,9 +14,8 @@ REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or bee
 _MAX_ATTEMPTS = 5
 DEFAULT_MAX_TOKENS = 2000
 
-# Older models take a sampling temperature and do not think unless asked. Newer ones think before
+# Older models do not think unless asked. Newer ones think before
 # they answer, spending the same output limit, so they get room for thinking and a set effort.
-TEMPERATURE = 0.2
 OLDER_MODELS = (
     "claude-haiku-4-5",
     "claude-sonnet-4-5",
@@ -26,6 +25,12 @@ OLDER_MODELS = (
 )
 THINKING_TOKENS = 16000
 EFFORT = "medium"
+
+# Why a batch request that was not answered went unanswered, by its result type.
+BATCH_PROBLEMS = {
+    "canceled": "the batch was cancelled",
+    "expired": "the batch expired before Anthropic answered",
+}
 
 # API ceiling is 100k requests per batch; stay under it.
 _BATCH_MAX_REQUESTS = 90000
@@ -68,10 +73,10 @@ def thinks(model):
 
 
 def _sampling(model):
-    """The extra request fields for this model: a temperature for an older model, an effort for a newer one."""
+    """The extra request fields for this model: an effort for a model that thinks, none for an older one."""
     if thinks(model):
         return {"output_config": {"effort": EFFORT}}
-    return {"temperature": TEMPERATURE}
+    return {}
 
 
 def output_limit(model, answer_tokens):
@@ -244,7 +249,7 @@ def complete(system, prompt, max_tokens=DEFAULT_MAX_TOKENS, flag_truncation=Fals
 
 
 # Message Batches API: same model and request shape as complete() above
-# (model, max_tokens, the model's temperature, system, single user message), so a paper
+# (model, max_tokens, the model's effort, system, single user message), so a paper
 # summarised via a batch is drawn from the identical model and configuration as
 # the live path, only the transport differs. 50% cheaper, asynchronous.
 
@@ -311,23 +316,29 @@ def _record_usage(msg):
 
 
 def collect_batch(batch_id):
-    """The ended batch's succeeded `results`, and the `truncated` ids cut off at max_tokens."""
+    """The ended batch's succeeded `results`, the `truncated` ids cut off at max_tokens, and the `problems`, one reason per request not answered."""
     client = _client()
     results = {}
     truncated = set()
+    problems = []
     for res in client.messages.batches.results(batch_id):
+        if res.result.type == "errored":
+            problems.append(f"Anthropic refused the request: {res.result.error.error.message}")
+            continue
         if res.result.type != "succeeded":
+            problems.append(BATCH_PROBLEMS[res.result.type])
             continue
         msg = res.result.message
         _record_usage(msg)
         if getattr(msg, "stop_reason", None) == "refusal":
+            problems.append("the model declined to answer")
             continue
         results[res.custom_id] = "".join(
             b.text for b in msg.content if getattr(b, "type", None) == "text"
         ).strip()
         if getattr(msg, "stop_reason", None) == "max_tokens":
             truncated.add(res.custom_id)
-    return {"results": results, "truncated": truncated}
+    return {"results": results, "truncated": truncated, "problems": problems}
 
 
 def _sub_batches(seq, max_count, max_bytes):

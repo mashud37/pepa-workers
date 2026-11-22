@@ -15,9 +15,8 @@ REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or bee
 _MAX_ATTEMPTS = 5
 _DEFAULT_MAX_TOKENS = 4000
 
-# Older models take a sampling temperature and do not think unless asked. Newer ones think before
+# Older models do not think unless asked. Newer ones think before
 # they answer, spending the same output limit, so they get room for thinking and a set effort.
-TEMPERATURE = 0.3
 OLDER_MODELS = (
     "claude-haiku-4-5",
     "claude-sonnet-4-5",
@@ -44,7 +43,7 @@ _gate = {"limit": None, "sem": None}
 _usage_lock = threading.Lock()
 _usage = {}
 
-# Message Batches API: same model, max_tokens, temperature, system, and single
+# Message Batches API: same model, max_tokens, effort, system, and single
 # user message as complete() below, so a paper labelled via a batch is drawn from
 # the identical model and configuration as the live path, only the transport
 # differs. 50% cheaper, asynchronous.
@@ -66,10 +65,10 @@ def thinks(model):
 
 
 def _sampling(model):
-    """The extra request fields for this model: a temperature for an older model, an effort for a newer one."""
+    """The extra request fields for this model: an effort for a model that thinks, none for an older one."""
     if thinks(model):
         return {"output_config": {"effort": EFFORT}}
-    return {"temperature": TEMPERATURE}
+    return {}
 
 
 def output_limit(model, answer_tokens):

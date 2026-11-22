@@ -24,6 +24,7 @@ GATE_CHECKS = [
     "no-input",
     "clean",
     "models",
+    "sampling",
 ]
 
 GATE_COLUMNS = [
@@ -36,6 +37,17 @@ GATE_COLUMNS = [
     "no-input",
     "clean",
     "models",
+    "sampling",
+]
+
+# Anthropic's current API and OpenAI's newer models refuse a request that sets any of these.
+SAMPLING_FIELDS = [
+    "temperature=",
+    '"temperature"',
+    "top_p=",
+    '"top_p"',
+    "top_k=",
+    '"top_k"',
 ]
 
 MODEL_FAMILIES = [
@@ -119,6 +131,14 @@ def models_mark(text, newest):
     return "yes"
 
 
+def sends_sampling(text):
+    """True when the app sets a sampling field on a model request."""
+    for field in SAMPLING_FIELDS:
+        if field in text:
+            return True
+    return False
+
+
 def gate_row(name, entry, newest):
     """Where one app stands against the release gate, as the fields the table shows."""
     folder = manifest.app_folder(name)
@@ -133,6 +153,7 @@ def gate_row(name, entry, newest):
         "no-input": mark("--no-input" in text),
         "clean": mark(has_clean_tree(folder)),
         "models": models_mark(text, newest),
+        "sampling": mark(not sends_sampling(text)),
     }
 
 

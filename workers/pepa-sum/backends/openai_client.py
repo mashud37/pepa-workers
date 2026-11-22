@@ -11,7 +11,6 @@ import openai
 
 import config
 
-TEMPERATURE = 0.2
 TIMEOUT_SECONDS = 600
 RETRIES = 4
 NO_KEY = "no-key"
@@ -128,7 +127,6 @@ def complete(system, prompt, max_tokens):
                 max_tokens=max_tokens,
                 extra_headers=cloud_run_headers(connection["base_url"]),
                 extra_body=thinking_off(connection["base_url"]),
-                temperature=TEMPERATURE,
             )
     except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
         raise RuntimeError(f"LLM server unavailable at {connection['base_url']}: {error}")

@@ -9,9 +9,8 @@ _REFUSED_KEY = (401, 403)
 REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or been revoked. Add a new key and run again."
 DEFAULT_MAX_TOKENS = 4000
 
-# Older models take a sampling temperature and do not think unless asked. Newer ones think before
+# Older models do not think unless asked. Newer ones think before
 # they answer, spending the same output limit, so they get room for thinking and a set effort.
-TEMPERATURE = 0.3
 OLDER_MODELS = (
     "claude-haiku-4-5",
     "claude-sonnet-4-5",
@@ -41,10 +40,10 @@ def thinks(model):
 
 
 def _sampling(model):
-    """The extra request fields for this model: a temperature for an older model, an effort for a newer one."""
+    """The extra request fields for this model: an effort for a model that thinks, none for an older one."""
     if thinks(model):
         return {"output_config": {"effort": EFFORT}}
-    return {"temperature": TEMPERATURE}
+    return {}
 
 
 def _output_limit(model, answer_tokens):
