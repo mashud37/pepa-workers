@@ -4,7 +4,7 @@ import argparse
 import sys
 from functools import partial
 
-from cli import bundle_cmd, check_cmd, docs_cmd, install, smoke_cmd, ui
+from cli import bundle_cmd, check_cmd, docs_cmd, install, smoke_cmd, try_cmd, ui
 
 _ACTIONS = [
     {
@@ -26,6 +26,16 @@ _ACTIONS = [
         "label": "Smoke test",
         "hint": "install the newest wheel in a fresh environment and run every command",
         "run": smoke_cmd.run,
+    },
+    {
+        "label": "Try it as a user",
+        "hint": "install the working tree as pip would and open a window to run pepa-console in",
+        "run": try_cmd.run,
+    },
+    {
+        "label": "Try it as a new user",
+        "hint": "the same, after moving the old settings and papers aside",
+        "run": partial(try_cmd.run, fresh=True),
     },
     {
         "label": "Documentation pages",
@@ -56,6 +66,8 @@ def _parser():
     bundle.add_argument("--dev", action="store_true", help="include every app as it is in the working tree and mark the version")
     sub.add_parser("check", help="Hold every app against the release gate")
     sub.add_parser("test", help="Install the newest wheel in a fresh environment and run each command")
+    trial = sub.add_parser("try", help="Install the working tree as pip would and open a window to run pepa-console in")
+    trial.add_argument("--fresh", action="store_true", help="move the old settings and papers aside first, as on a first install")
     sub.add_parser("docs", help="Copy the guides and write each app's commands page into docs/")
     sub.add_parser("install", help="Check dependencies and the apps in workers/")
     return parser
@@ -74,6 +86,8 @@ def main():
         return check_cmd.run()
     if args.command == "test":
         return smoke_cmd.run()
+    if args.command == "try":
+        return try_cmd.run(fresh=args.fresh)
     if args.command == "docs":
         return docs_cmd.run()
     return install.run()
