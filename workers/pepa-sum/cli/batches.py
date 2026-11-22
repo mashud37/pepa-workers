@@ -3,6 +3,8 @@ The `batches` command and the console's Library check these tickets.
 """
 import json
 import os
+import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import config
 from cli import ui
 
 TICKETS_DIR = config.DATA_DIR / "batches"
+CHECK_EVERY_SECONDS = int(os.environ.get("PEPASUM_BATCH_CHECK_SECONDS", "60"))
 COUNT_NAMES = [
     "processing",
     "succeeded",
@@ -108,17 +111,76 @@ def collect(ticket):
     from cli import summarize
 
     answers = {"results": {}, "truncated": set()}
+    problems = Counter()
     for batch_id in ticket["batches"]:
         collected = anthropic_client.collect_batch(batch_id)
         answers["results"].update(collected["results"])
         answers["truncated"] |= collected["truncated"]
+        problems.update(collected["problems"])
     plans = [dict(plan, pdf=Path(plan["pdf"])) for plan in ticket["plans"]]
     assembled = summarize.assemble_batch(plans, answers, Path(ticket["out_dir"]))
     return {
         "state": "collected",
         "collected": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "result": {"done": assembled["done"], "failed": assembled["errors"]},
+        "result": {"done": assembled["done"], "failed": assembled["errors"], "why": main_problem(problems)},
     }
+
+
+def main_problem(problems):
+    """The most frequent reason a request went unanswered, or empty when every request was answered."""
+    if not problems:
+        return ""
+    return problems.most_common(1)[0][0]
+
+
+def answered_share(ticket):
+    """How much of a ticket's work Anthropic has answered, as a whole percentage."""
+    answered = ticket["requests"] - ticket["counts"]["processing"]
+    return round(100 * answered / max(1, ticket["requests"]))
+
+
+def report_result(ticket):
+    """Print what a collected ticket wrote and, when papers failed, why.
+
+    Returns:
+        0 when every paper was written, 1 when any failed.
+    """
+    result = ticket["result"]
+    ui.ok(f"{result['done']} of {ticket['papers']} item(s) summarised")
+    if not result["failed"]:
+        return 0
+    why = result.get("why") or "their answers were incomplete"
+    ui.error(f"{result['failed']} item(s) not summarised: {why}. Summarise tries them again next time.")
+    return 1
+
+
+def wait():
+    """Check every open batch each minute until all have ended and their papers are written.
+
+    Returns:
+        0 when every paper was written, 1 when any failed.
+    """
+    waiting = [ticket for ticket in load_tickets() if ticket["state"] == "open"]
+    if not waiting:
+        ui.info("No batch is waiting at Anthropic.")
+        return 0
+    papers = sum(ticket["papers"] for ticket in waiting)
+    ui.step(f"Waiting for Anthropic to answer {papers} item(s)")
+    ui.info("Most batches finish within an hour, every batch within 24 hours. Closing the console loses nothing: the Library picks up the wait when it opens.")
+    code = 0
+    while waiting:
+        still_open = []
+        for ticket in waiting:
+            ticket = refresh(ticket)
+            if ticket["state"] == "open":
+                ui.info(f"[{answered_share(ticket)}%] {ticket['papers']} item(s) answered so far")
+                still_open.append(ticket)
+            else:
+                code = max(code, report_result(ticket))
+        waiting = still_open
+        if waiting:
+            time.sleep(CHECK_EVERY_SECONDS)
+    return code
 
 
 # ---- The command ----
@@ -128,8 +190,10 @@ def shown(ticket):
     return {key: value for key, value in ticket.items() if key != "plans"}
 
 
-def run(cancel=None, forget=None, as_json=False):
-    """Check every open batch and collect those that ended; or cancel one, or forget a collected one."""
+def run(cancel=None, forget=None, as_json=False, wait_for_all=False):
+    """Check every open batch and collect those that ended; or cancel one, or forget a collected one; or wait for all."""
+    if wait_for_all:
+        return wait()
     if cancel:
         from backends import anthropic_client
 
@@ -150,9 +214,7 @@ def run(cancel=None, forget=None, as_json=False):
         return 0
     rows = []
     for ticket in tickets:
-        counts = ticket["counts"]
-        answered = ticket["requests"] - counts["processing"]
-        outcome = f"{answered} of {ticket['requests']} answered"
+        outcome = f"{answered_share(ticket)}% answered"
         if ticket["state"] == "collected":
             outcome = f"{ticket['result']['done']} written, {ticket['result']['failed']} failed"
         rows.append({

@@ -47,14 +47,16 @@ def _pin_threads():
         os.environ[var] = "1"
 
 
-def run(input_dir=None, output_dir=None, force=False, mode=None, approve_cost=None):
+def run(asked=None):
+    """Summarise every paper the input folder holds; `asked` holds the command's options by their argument names."""
+    asked = asked or {}
     _pin_threads()  # parent sets them so spawned workers inherit before numpy imports
     try:
         from extract import extract_signals, read_document, select_passages  # noqa: F401
     except ImportError as e:
         raise SystemExit(f"Missing dependency ({e.name}). Run: pip install -r requirements.txt")
-    in_dir = (input_dir or config.INPUT_DIR)
-    out_dir = (output_dir or config.OUTPUT_DIR)
+    in_dir = (asked.get("input") or config.INPUT_DIR)
+    out_dir = (asked.get("output") or config.OUTPUT_DIR)
     if not in_dir.is_dir():
         raise SystemExit(f"Input folder not found: {in_dir}")
     _require_backend()
@@ -72,10 +74,8 @@ def run(input_dir=None, output_dir=None, force=False, mode=None, approve_cost=No
 
     on_existing = config.load('ON_EXISTING')
     ui.header("pepa-sum: summarising papers")
-    where = str(in_dir)
-    if config.scan_subfolders():
-        where += " (including sub-folders)"
-    ui.info(f"{len(sources)} paper(s) in {where}")
+    subfolders = " (including sub-folders)" if config.scan_subfolders() else ""
+    ui.info(f"{len(sources)} paper(s) in {in_dir}{subfolders}")
     waiting = len(batches.pending_names())
     if waiting:
         ui.info(f"{waiting} more are waiting in a batch at Anthropic; {config.COMMAND} batches collects them")
@@ -85,7 +85,7 @@ def run(input_dir=None, output_dir=None, force=False, mode=None, approve_cost=No
     if dropped:
         ui.info(f"{dropped} summary(ies) removed: their chapters are no longer in {in_dir}")
 
-    planned = _plan_work(sources, out_dir, force, on_existing)
+    planned = _plan_work(sources, out_dir, asked.get("force", False), on_existing)
     work, skipped = planned["work"], planned["skipped"]
     if not work:
         ui.step("Done")
@@ -93,15 +93,15 @@ def run(input_dir=None, output_dir=None, force=False, mode=None, approve_cost=No
         print(out_dir)
         return 0
 
-    chosen = _select_mode(len(work), mode)
-    _show_plan(len(work), chosen, mode)
-    _preflight_cost_check(work, chosen, approve_cost)
+    chosen = _select_mode(len(work), asked.get("mode"))
+    _show_plan(len(work), chosen, asked.get("mode"))
+    _preflight_cost_check(work, chosen, asked.get("approve_cost"))
     _reset_usage()
 
     if chosen == "serial":
-        code = _run_serial(sources, out_dir, force, on_existing)
+        code = _run_serial(sources, out_dir, asked.get("force", False), on_existing)
     elif chosen == "batch":
-        code = _run_batch(work, out_dir, skipped)
+        code = _run_batch(work, out_dir, skipped, asked.get("wait", False))
     else:
         code = _run_parallel(work, out_dir, skipped)
     _report_cost()
@@ -792,7 +792,7 @@ def assemble_batch(plans, batch_out, out_dir):
     return {"done": done, "errors": errors}
 
 
-def _run_batch(work, out_dir, skipped):
+def _run_batch(work, out_dir, skipped, wait=False):
     """Read every paper up front, spooling its artifacts to a temp folder so the
     parent never holds all the text at once, then submit one Message Batch. The
     request set is built by reading one paper's spool file at a time and deleting
@@ -836,8 +836,9 @@ def _run_batch(work, out_dir, skipped):
     finally:
         shutil.rmtree(spool, ignore_errors=True)
 
-    ui.step("Done")
-    ui.ok(f"Batch {ticket['id']} sent: {ticket['papers']} paper(s), {skipped} skipped, {errors} failed")
+    ui.ok(f"{ticket['papers']} item(s) sent to Anthropic as a batch, {skipped} skipped, {errors} failed")
+    if wait:
+        return max(batches.wait(), 1 if errors else 0)
     ui.info("Most batches finish within an hour, at most 24 hours. The summaries are written when "
             f"you check: {config.COMMAND} batches, or the console's Library.")
     return 1 if errors else 0
