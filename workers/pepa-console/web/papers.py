@@ -3,13 +3,14 @@ The Library and Chapters pages show these.
 """
 import io
 import json
+import math
 import os
 import threading
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
-from web import batches, folders, options, paths
+from web import batches, citations, connections, folders, lists, options, paths
 from web.settings import SETTINGS
 
 PAGE_COUNTS_FILE_NAME = "page-counts.json"
@@ -23,12 +24,32 @@ JPEG_QUALITY = 75
 PAGE_SIZE = 100
 SAVE_COUNTS_EVERY = 200
 
-# Choices for the Pages column's filter. A book has more pages than pepa-prep's book setting.
+# Choices for the Length filter. A book has more pages than pepa-prep's book setting.
 LENGTHS = {
     "": "Any length",
     "books": "Books",
     "shorter": "Shorter than books",
 }
+STATUSES = {
+    "": "Any status",
+    "unprepared": "Not prepared",
+    "unsummarised": "Prepared, not summarised",
+    "summarised": "Summarised",
+    "skipped": "Skipped in a stage",
+    "no-citation": "Citation not found",
+}
+FILTER_NAMES = [
+    "q",
+    "status",
+    "length",
+    "list",
+    "venue",
+    "from",
+    "to",
+]
+VENUES_SHOWN = 40
+YEAR_BARS = 40
+AUTHORS_NAMED = 3
 BOOK_PAGES = 100
 
 # What a left-out page is, as the Chapters page offers it; every kind is left out alike, and
@@ -43,9 +64,11 @@ LEAVE_OUT_KINDS = {
     "index": "Index",
 }
 
-# The columns the paper list sorts by; a leading "-" in the request turns the order round.
+# The columns the Library sorts by; a leading "-" in the request turns the order round.
 SORT_COLUMNS = [
-    "name",
+    "title",
+    "authors",
+    "year",
     "pages",
     "prepared",
     "summarised",
@@ -146,16 +169,6 @@ def progress_by_stem(stems):
     return progress
 
 
-def sort_key(column, row, progress):
-    """What one row sorts by for a column: its name, its pages (uncounted last), or its prepared or summarised files."""
-    stem = Path(row["relative"]).stem
-    if column == "pages":
-        return -1 if row["pages"] is None else row["pages"]
-    if column in ("prepared", "summarised"):
-        return progress[stem][column]
-    return Path(row["relative"]).name.lower()
-
-
 def book_pages():
     """The page count above which pepa-prep treats a PDF as a book: its setting here, else its default."""
     chosen = os.environ.get("PEPAPREP_BOOK_PAGES") or options.load_store().get("pepa-prep", {}).get("PEPAPREP_BOOK_PAGES")
@@ -175,82 +188,271 @@ def fits_length(pages, length, threshold):
     return pages <= threshold
 
 
-def matching_papers(wanted, length):
-    """Every PDF, prepared or waiting, whose name holds the wanted text and whose length fits, as name and pages.
+def read_filters(args):
+    """The Library's filters from a request's query, each checked, with an empty string for one not set."""
+    filters = {}
+    for name in FILTER_NAMES:
+        filters[name] = args.get(name, "").strip()
+    if filters["status"] not in STATUSES:
+        filters["status"] = ""
+    if filters["length"] not in LENGTHS:
+        filters["length"] = ""
+    for name in ("from", "to"):
+        if not filters[name].isdigit():
+            filters[name] = ""
+    return filters
 
-    Returns:
-        dict with "rows", each with relative and pages; "total", the PDFs before filtering; "present",
-        the names still in the folder; and "uncounted", the names whose pages are not counted yet.
-    """
-    folder = paths.chosen("pepa-prep", "sources")
+
+def filter_words(filters):
+    """The filters that are set, in words, for the line that says why nothing matches."""
+    words = []
+    if filters["q"]:
+        words.append(f"“{filters['q']}”")
+    if filters["status"]:
+        words.append(STATUSES[filters["status"]])
+    if filters["length"]:
+        words.append(LENGTHS[filters["length"]])
+    if filters["list"]:
+        words.append(f"in the list {filters['list']}")
+    if filters["venue"]:
+        words.append(filters["venue"])
+    if filters["from"] or filters["to"]:
+        words.append(f"years {filters['from'] or 'any'} to {filters['to'] or 'any'}")
+    return words
+
+
+def author_line(authors):
+    """Looked-up authors as one line: up to three by name, more as the first and "et al."."""
+    if len(authors) > AUTHORS_NAMED:
+        return f"{authors[0]} et al."
+    if len(authors) > 1:
+        return ", ".join(authors[:-1]) + " and " + authors[-1]
+    return "".join(authors)
+
+
+def library_context():
+    """What every item's row is built from, each read once: progress, skips, batches, lists and citations."""
     present = folders.matching_names(folders.PDFS_WAITING)["names"]
     removed = paths.load_removed()
     names = sorted(set(present) | set(removed), key=str.lower)
-    known = load_counts()
-    uncounted = [name for name in present if name not in known]
-    count_in_background(folder, present)
-    threshold = book_pages()
-    rows = []
-    for name in names:
-        pages = known.get(name, {}).get("pages")
-        if name not in present:
-            pages = removed[name]["pages"]
-        if wanted.lower() not in Path(name).name.lower():
-            continue
-        if not fits_length(pages, length, threshold):
-            continue
-        rows.append({"relative": name, "pages": pages})
-    return {"rows": rows, "total": len(names), "present": present, "uncounted": uncounted}
+    count_in_background(paths.chosen("pepa-prep", "sources"), present)
+    return {
+        "names": names,
+        "present": set(present),
+        "removed": removed,
+        "counts": load_counts(),
+        "progress": progress_by_stem([Path(name).stem for name in names]),
+        "excluded": paths.load_excluded(),
+        "waiting": batches.waiting_stems(),
+        "facts": citations.facts_by_work(),
+        "not_found": citations.looked_up_works()["missing"],
+        "lists": lists.lists_by_work(),
+        "threshold": book_pages(),
+    }
 
 
-def paper_rows(wanted, length, page, sort="name"):
-    """One page of rows for the PDFs waiting to be prepared that match the name and length filters.
+def library_item(name, context):
+    """One PDF's row: its pages, progress and skips, the lists it is in, and its title, authors, year and venue.
+
+    Title and authors come from the citation lookup, else from a file name like `Smith_A study of things`.
+    """
+    leaf = Path(name).name
+    stem = Path(name).stem
+    pages = context["counts"].get(name, {}).get("pages")
+    if name not in context["present"]:
+        pages = context["removed"][name]["pages"]
+    facts = context["facts"].get(stem, {})
+    named = connections.named(stem)
+    cite = ""
+    if facts:
+        cite = "found"
+    elif stem in context["not_found"]:
+        cite = "missing"
+    waiting = context["waiting"]
+    return {
+        "name": leaf,
+        "stem": stem,
+        "relative": name,
+        "pages": pages,
+        "book": pages is not None and pages > context["threshold"],
+        "prepared": context["progress"][stem]["prepared"],
+        "summarised": context["progress"][stem]["summarised"],
+        "skip_prep": leaf in context["excluded"]["pepa-prep"],
+        "skip_sum": leaf in context["excluded"]["pepa-sum"],
+        "skip_cite": leaf in context["excluded"]["pepa-review"],
+        "in_batch": stem in waiting or any(other.startswith(stem + "_") for other in waiting),
+        "removed": name not in context["present"],
+        "title": facts.get("title") or named["title"],
+        "authors": author_line(facts.get("authors") or []) or named["authors"],
+        "year": facts.get("year"),
+        "venue": facts.get("venue") or "",
+        "cite": cite,
+        "lists": context["lists"].get(stem, []),
+    }
+
+
+def library_items():
+    """Every PDF in the Library, prepared or waiting, as its row.
 
     Returns:
-        dict with "rows", each with name, relative path, pages (None while not counted), prepared
-        and summarised counts and whether it is set aside; "total", the PDFs before filtering;
-        "shown", the PDFs after filtering; "page" and "pages"; and "counting", the PDFs not counted yet.
+        dict with "items"; "threshold", the pages above which an item is a book; and "uncounted",
+        how many PDFs have no page count yet.
     """
-    found = matching_papers(wanted, length)
-    matching = found["rows"]
-    present = found["present"]
-    column = sort.lstrip("-")
+    context = library_context()
+    items = [library_item(name, context) for name in context["names"]]
+    uncounted = [name for name in context["present"] if name not in context["counts"]]
+    return {"items": items, "threshold": context["threshold"], "uncounted": len(uncounted)}
+
+
+def has_status(item, status):
+    """Whether an item is where a Status choice names; the empty choice takes every item."""
+    if status == "unprepared":
+        return item["prepared"] == 0
+    if status == "unsummarised":
+        return item["prepared"] > 0 and item["summarised"] < item["prepared"]
+    if status == "summarised":
+        return item["prepared"] > 0 and item["summarised"] == item["prepared"]
+    if status == "skipped":
+        return item["skip_prep"] or item["skip_sum"] or item["skip_cite"]
+    if status == "no-citation":
+        return item["cite"] == "missing"
+    return True
+
+
+def in_years(year, filters):
+    """Whether a year falls within the From and To filters; an item without a year passes only when neither is set."""
+    if not filters["from"] and not filters["to"]:
+        return True
+    if year is None:
+        return False
+    if filters["from"] and year < int(filters["from"]):
+        return False
+    if filters["to"] and year > int(filters["to"]):
+        return False
+    return True
+
+
+def fits_filters(item, filters, threshold):
+    """Whether one item passes every filter set on the Library."""
+    searched = f"{item['name']} {item['title']} {item['authors']}".lower()
+    if filters["q"].lower() not in searched:
+        return False
+    if not has_status(item, filters["status"]):
+        return False
+    if not fits_length(item["pages"], filters["length"], threshold):
+        return False
+    if filters["list"] and filters["list"] not in item["lists"]:
+        return False
+    if filters["venue"] and item["venue"] != filters["venue"]:
+        return False
+    return in_years(item["year"], filters)
+
+
+def matching_items(filters):
+    """The Library's items that pass the filters, in name order."""
+    found = library_items()
+    return [item for item in found["items"] if fits_filters(item, filters, found["threshold"])]
+
+
+def facet_counts(items, threshold):
+    """How many items each filter choice would show across the whole Library, for the menus' counts."""
+    counts = {"status": {}, "length": {}, "list": {}, "venue": {}, "year": {}}
+    for item in items:
+        for status in STATUSES:
+            if status and has_status(item, status):
+                counts["status"][status] = counts["status"].get(status, 0) + 1
+        for length in LENGTHS:
+            if length and fits_length(item["pages"], length, threshold):
+                counts["length"][length] = counts["length"].get(length, 0) + 1
+        for name in item["lists"]:
+            counts["list"][name] = counts["list"].get(name, 0) + 1
+        if item["venue"]:
+            counts["venue"][item["venue"]] = counts["venue"].get(item["venue"], 0) + 1
+        if item["year"]:
+            counts["year"][item["year"]] = counts["year"].get(item["year"], 0) + 1
+    return counts
+
+
+def year_bars(years):
+    """The Year histogram's bars: one per year, or per span of years when the Library covers more than YEAR_BARS."""
+    if not years:
+        return []
+    first = min(years)
+    last = max(years)
+    width = math.ceil((last - first + 1) / YEAR_BARS)
+    bars = []
+    for start in range(first, last + 1, width):
+        end = min(start + width - 1, last)
+        count = 0
+        for year in range(start, end + 1):
+            count += years.get(year, 0)
+        bars.append({"from": start, "to": end, "count": count})
+    tallest = max([bar["count"] for bar in bars])
+    for bar in bars:
+        bar["height"] = round(100 * bar["count"] / tallest)
+    return bars
+
+
+def menu_choices(words_by_value, counts):
+    """One filter menu's choices, leaving out the empty "any" choice, each with how many items it would show."""
+    choices = []
+    for value, words in words_by_value.items():
+        if value:
+            choices.append({"value": value, "words": words, "count": counts.get(value, 0)})
+    return choices
+
+
+def filter_menus(items, threshold):
+    """The choices each filter menu offers, each with how many items it would show, and the year bars."""
+    counts = facet_counts(items, threshold)
+    list_names = {}
+    for entry in lists.all_lists():
+        list_names[entry["name"]] = entry["name"]
+    venues = {}
+    for venue, _ in sorted(counts["venue"].items(), key=lambda pair: -pair[1])[:VENUES_SHOWN]:
+        venues[venue] = venue
+    return {
+        "status": menu_choices(STATUSES, counts["status"]),
+        "length": menu_choices(LENGTHS, counts["length"]),
+        "list": menu_choices(list_names, counts["list"]),
+        "venue": menu_choices(venues, counts["venue"]),
+        "years": year_bars(counts["year"]),
+    }
+
+
+def sort_key(column, item):
+    """What one item sorts by for a column; an item with no pages or year yet counts as -1, so it sorts first."""
+    if column in ("pages", "year"):
+        return -1 if item[column] is None else item[column]
     if column in ("prepared", "summarised"):
-        everything = progress_by_stem([Path(row["relative"]).stem for row in matching])
-    else:
-        everything = {}
-    matching.sort(key=lambda row: sort_key(column, row, everything), reverse=sort.startswith("-"))
-    page_count = max(1, (len(matching) + PAGE_SIZE - 1) // PAGE_SIZE)
+        return item[column]
+    return item[column].lower()
+
+
+def paper_rows(filters, page, sort="title"):
+    """One page of the Library's items that pass the filters, with every filter menu's choices.
+
+    Returns:
+        dict with "rows"; "total", the items before filtering; "shown", after it; "page" and "pages";
+        "counting", the PDFs whose pages are not counted yet; and "menus", from filter_menus.
+    """
+    found = library_items()
+    matching = [item for item in found["items"] if fits_filters(item, filters, found["threshold"])]
+    column = sort.lstrip("-")
+    matching.sort(key=lambda item: sort_key(column, item), reverse=sort.startswith("-"))
+    page_count = max(1, math.ceil(len(matching) / PAGE_SIZE))
     page = min(max(1, page), page_count)
-    shown = matching[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
-    progress = progress_by_stem([Path(row["relative"]).stem for row in shown])
-    waiting = batches.waiting_stems()
-    excluded = paths.load_excluded()
-    rows = []
-    for row in shown:
-        leaf = Path(row["relative"]).name
-        stem = Path(row["relative"]).stem
-        rows.append({
-            "name": leaf,
-            "stem": stem,
-            "relative": row["relative"],
-            "pages": row["pages"],
-            "prepared": progress[stem]["prepared"],
-            "summarised": progress[stem]["summarised"],
-            "skip_prep": leaf in excluded["pepa-prep"],
-            "skip_sum": leaf in excluded["pepa-sum"],
-            "skip_cite": leaf in excluded["pepa-review"],
-            "in_batch": stem in waiting or any(name.startswith(stem + "_") for name in waiting),
-            "marked": marks_file(stem).exists(),
-            "removed": row["relative"] not in present,
-        })
+    rows = matching[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
+    for row in rows:
+        row["marked"] = marks_file(row["stem"]).exists()
     return {
         "rows": rows,
-        "total": found["total"],
+        "total": len(found["items"]),
         "shown": len(matching),
         "page": page,
         "pages": page_count,
-        "counting": len(found["uncounted"]),
+        "counting": found["uncounted"],
+        "menus": filter_menus(found["items"], found["threshold"]),
     }
 
 

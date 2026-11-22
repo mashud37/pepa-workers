@@ -5,9 +5,8 @@
 {% include "_explore_tabs.html" %}
 {% include "_shown_run.html" %}
 
-{% if missing %}
 {% include "_missing.html" %}
-{% else %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
 <form method="post" action="{{ url_for('explore.reviews_save') }}" enctype="multipart/form-data">
   <input type="hidden" name="token" value="{{ token }}">
   <p class="supporting section-note">Write down the points you are thinking about, in your own words. pepa gathers notes on what your papers say about each one: where they agree, where they differ, and what stays open. The notes are for thinking with, drawn from a list's papers or from the papers closest to your points.</p>
@@ -28,7 +27,8 @@
   </div>
   <div class="form-actions"><button class="filled">Next</button></div>
 </form>
-{% endif %}
+</div>
+
 
 {% if reviews %}
 <h2 class="section-title">Your notes</h2>

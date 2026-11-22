@@ -1,7 +1,6 @@
 """Serve the web console's pages and form actions. Each handler reads the registry, folders,
 jobs, or key store, then renders a template, answers with JSON, or redirects.
 """
-import threading
 import time
 from pathlib import Path
 
@@ -34,10 +33,12 @@ from web import (
     papers,
     paths,
 )
+from web.settings import SETTINGS
 
 MISSING_NOTE = {
-    "keys": "Add a key in Settings first.",
-    "models": "Choose an embedding model in Settings first.",
+    "model": "Choose a model first.",
+    "key": "Add the model's key first.",
+    "embedding": "Choose an embedding model first.",
 }
 SET_ASIDE_ACTIONS = {
     "skip-prep": {"apps": ["pepa-prep"], "wanted": True, "message": "{items} will be skipped when preparing."},
@@ -48,22 +49,17 @@ SET_ASIDE_ACTIONS = {
 # The Library's stages in the order a run takes them. An estimated stage shows its cost before it runs.
 # A stage with "card" shows its app's settings in the run dialog; pepa-review's card goes with its index.
 # A stage with "ticked" starts ticked; the citation lookup sends titles to Crossref, so it waits to be asked.
+# A stage with "again" offers, for one run, to redo the items it has already done.
 PIPELINE_STEPS = [
-    {"app": "pepa-prep", "command": "extract", "label": "Prepare PDFs", "needs": "", "estimated": False, "card": True, "ticked": True},
-    {"app": "pepa-sum", "command": "summarize", "label": "Summarise", "needs": "generation", "estimated": True, "card": True, "ticked": False},
+    {"app": "pepa-prep", "command": "extract", "label": "Prepare PDFs", "needs": "", "estimated": False, "card": True, "ticked": True, "again": {"label": "Items already prepared", "redo": "Prepare them again"}},
+    {"app": "pepa-sum", "command": "summarize", "label": "Summarise", "needs": "generation", "estimated": True, "card": True, "ticked": False, "again": {"label": "Items already summarised", "redo": "Summarise them again"}},
     {"app": "pepa-read", "command": "index", "label": "Update search index", "needs": "", "estimated": False, "card": True, "ticked": True},
     {"app": "pepa-review", "command": "index", "label": "Update review index", "needs": "embedding", "estimated": False, "card": True, "ticked": False},
-    {"app": "pepa-review", "command": "biblio", "label": "Look up citations", "needs": "", "estimated": False, "card": False, "ticked": False},
+    {"app": "pepa-review", "command": "biblio", "label": "Look up citations", "needs": "", "estimated": False, "card": False, "ticked": True},
 ]
 
-# The Batches card's buttons and the pepa-sum flag each one sends.
-BATCH_ACTIONS = {
-    "cancel": "--cancel",
-    "forget": "--forget",
-}
-
-# One check of the batches at a time, so the timer and a button never collect the same batch twice.
-BATCH_CHECK = threading.Lock()
+# The run that waits for batches at Anthropic, started when the Library opens and a batch is still open.
+BATCH_WAIT_STEP = {"app": "pepa-sum", "command": "batches", "label": "Collect summaries from Anthropic", "values": {"--wait": "on"}}
 
 # The stages that can work on only the papers ticked in the Library.
 ONLY_APPS = [
@@ -71,6 +67,8 @@ ONLY_APPS = [
     "pepa-sum",
     "pepa-review",
 ]
+
+LEFT_OUT_NAMED = 10
 
 PDF_APPS = [
     "pepa-prep",
@@ -112,14 +110,14 @@ def find_app(name):
 
 def copy_step(results, back_to):
     """Count one request's copies toward the browser's batch, sent one file per request;
-    after the last file, flash one line per folder and send the browser back to the page.
+    after the last file, flash what was added and name every file left out, then send the browser back.
 
     Args:
         results: a copy_into result per folder, or a string saying why nothing was copied there.
     """
     number = int(request.form.get("file_number", "1"))
     count = int(request.form.get("file_count", "1"))
-    tally = {"folders": {}, "notes": []}
+    tally = {"folders": {}, "left_out": [], "more_left_out": 0, "notes": []}
     if number > 1:
         tally = session.get("copy_tally", tally)
     for result in results:
@@ -127,20 +125,25 @@ def copy_step(results, back_to):
             if result not in tally["notes"]:
                 tally["notes"].append(result)
             continue
-        counts = tally["folders"].get(result["folder"], {"copied": 0, "left_out": 0})
-        counts["copied"] += len(result["copied"])
-        counts["left_out"] += len(result["left_out"])
-        tally["folders"][result["folder"]] = counts
+        copied = tally["folders"].get(result["folder"], 0)
+        tally["folders"][result["folder"]] = copied + len(result["copied"])
+        for file in result["left_out"]:
+            if len(tally["left_out"]) < LEFT_OUT_NAMED:
+                tally["left_out"].append(f"{file['name']} ({file['why']})")
+            else:
+                tally["more_left_out"] += 1
     if number < count:
         session["copy_tally"] = tally
         return jsonify({"ok": True})
     session.pop("copy_tally", None)
     lines = []
-    for folder, counts in tally["folders"].items():
-        line = f"Copied {counts['copied']} file(s) into {folder}."
-        if counts["left_out"]:
-            line += f" Left out {counts['left_out']}: already there or not accepted."
-        lines.append(line)
+    for folder, copied in tally["folders"].items():
+        lines.append(f"Added {copied} of {count} file(s) to {folder}.")
+    if tally["left_out"]:
+        named = "; ".join(tally["left_out"])
+        if tally["more_left_out"]:
+            named += f"; and {tally['more_left_out']} more"
+        lines.append(f"Not added: {named}.")
     flash(" ".join(lines + tally["notes"]))
     return redirect(back_to)
 
@@ -217,14 +220,12 @@ def favicon():
 
 @bp.route("/")
 def library():
-    wanted = request.args.get("q", "")
-    length = request.args.get("length", "")
+    filters = papers.read_filters(request.args)
     page = request.args.get("page", "1")
-    sort = request.args.get("sort", "name")
+    sort = request.args.get("sort", "title")
     if sort.lstrip("-") not in papers.SORT_COLUMNS:
-        sort = "name"
-    if length not in papers.LENGTHS:
-        length = ""
+        sort = "title"
+    resume_batch_wait()
     summary = folders.pipeline_summary()
     nothing_yet = summary["pdfs"] == 0 and summary["summarised"] == 0
     return render_template(
@@ -232,27 +233,31 @@ def library():
         summary=summary,
         steps=pipeline_steps(),
         chain=jobs.shown_chain(),
-        first_run=nothing_yet and not keys.load_store()["keys"],
-        listing=papers.paper_rows(wanted, length, int(page) if page.isdigit() else 1, sort),
+        first_run=nothing_yet,
+        missing_notes=MISSING_NOTE,
+        open_step=request.args.get("run", ""),
+        listing=papers.paper_rows(filters, int(page) if page.isdigit() else 1, sort),
         sort=sort,
-        has_batches=batches.any_kept(),
         own_pdfs=paths.own_pdf_folder(),
-        wanted=wanted,
-        length=length,
-        lengths=papers.LENGTHS,
+        filters=filters,
+        query={name: value for name, value in filters.items() if value},
+        filter_words=papers.filter_words(filters),
         book_pages=papers.book_pages(),
         lists=lists.all_lists(),
         cited=citations.looked_up_works(),
     )
 
 
+def resume_batch_wait():
+    """Start the run that waits for the batches at Anthropic, when one is still open and nothing is running."""
+    if batches.waiting_stems() and jobs.running_count() == 0:
+        jobs.start_chain([BATCH_WAIT_STEP])
+
+
 @bp.route("/library/names")
 def library_names():
-    length = request.args.get("length", "")
-    if length not in papers.LENGTHS:
-        length = ""
-    found = papers.matching_papers(request.args.get("q", ""), length)
-    names = [Path(row["relative"]).name for row in found["rows"]]
+    filters = papers.read_filters(request.args)
+    names = [Path(item["relative"]).name for item in papers.matching_items(filters)]
     return jsonify({"names": names})
 
 
@@ -266,8 +271,21 @@ def pipeline_steps():
         settings = []
         if step["card"]:
             settings = options.card_view(step["app"])
+        if step.get("again"):
+            settings = [again_field(step)] + settings
         steps.append({**step, "missing": missing, "settings": settings})
     return steps
+
+
+def again_field(step):
+    """The setting, first in a stage's Settings, that redoes for one run the items the stage has already done."""
+    return {
+        "variable": f"again {step['app']}",
+        "label": step["again"]["label"],
+        "default": "skip",
+        "value": "",
+        "choices": {"skip": "Skip them", "redo": step["again"]["redo"]},
+    }
 
 
 @bp.route("/papers")
@@ -290,7 +308,10 @@ def library_estimate():
             extra["PEPA_ONLY_FILE"] = str(only_file)
         if "pepa-prep extract" in ticked:
             sum_more = folders.unprepared_count(only)
-        found["pepa-sum"] = jobs.json_reply("pepa-sum", "summarize", ["--estimate", "--more", str(sum_more)], extra)
+        flags = ["--estimate", "--more", str(sum_more)]
+        if request.form.get("again pepa-sum") == "redo":
+            flags.append("--force")
+        found["pepa-sum"] = jobs.json_reply("pepa-sum", "summarize", flags, extra)
         if only_file is not None:
             only_file.unlink(missing_ok=True)
     for estimate in found.values():
@@ -299,25 +320,6 @@ def library_estimate():
     if found.get("pepa-sum"):
         found["pepa-sum"]["more"] = sum_more
     return jsonify(found)
-
-
-@bp.route("/library/batches", methods=["GET", "POST"])
-def library_batches():
-    """The Batches card, after asking Anthropic about every open batch; a post can also cancel or forget one."""
-    flags = ["--json"]
-    action = request.form.get("action", "")
-    if request.method == "POST" and action in BATCH_ACTIONS:
-        flags += [BATCH_ACTIONS[action], request.form.get("batch", "")]
-    if not BATCH_CHECK.acquire(blocking=False):
-        return jsonify({"error": "Already checking."}), 409
-    try:
-        found = jobs.json_reply("pepa-sum", "batches", flags)
-    finally:
-        BATCH_CHECK.release()
-    if "no_reply" in found:
-        return jsonify({"error": f"The batches could not be checked. {found['no_reply']}"}), 500
-    tickets = [batches.card_row(ticket) for ticket in found["tickets"]]
-    return render_template("_batches.html", tickets=tickets)
 
 
 @bp.route("/library/copy", methods=["POST"])
@@ -351,7 +353,9 @@ def library_run():
         if step["app"] in ONLY_APPS:
             step["only"] = only
         if step["estimated"]:
-            step["values"] = {"--approve-cost": request.form.get(f"limit {step['app']}", "")}
+            step["values"] = {"--approve-cost": request.form.get(f"limit {step['app']}", ""), "--wait": "on"}
+        if request.form.get(f"again {step['app']}") == "redo":
+            step["values"] = {**step.get("values", {}), "--force": "on"}
         if step["command"] == "biblio":
             step["values"] = citations.free_lookup_values()
         steps.append(step)
@@ -649,7 +653,7 @@ def folders_page():
         "folders.html",
         apps=folders.folder_pages(),
         project=str(paths.project_folder()),
-        store=str(paths.store_file()),
+        settings_folder=str(SETTINGS["keys_file"].parent),
     )
 
 
@@ -699,14 +703,18 @@ def folders_browse():
 
 @bp.route("/models")
 def models_page():
-    return render_template("models.html", page=models.page_view())
+    return render_template("models.html", page=models.page_view(), store=keys.page_view())
 
 
 @bp.route("/models/save", methods=["POST"])
 def models_save():
     try:
         models.save_choices(request.form)
-        flash("Saved. The next run of each app uses these models.")
+        saved = models.save_typed_keys(request.form)
+        message = "Saved. The next run of each worker uses this choice."
+        if saved:
+            message += " The key is stored on this computer."
+        flash(message)
     except ValueError as error:
         flash(str(error))
     return redirect(url_for("console.models_page"))
@@ -723,11 +731,37 @@ def models_list():
     return jsonify({"models": names})
 
 
+# ---- References ----
+
+@bp.route("/references")
+def references_page():
+    return render_template(
+        "references.html",
+        export=citations.export_file(),
+        zotero=citations.zotero_status(),
+        checking=request.args.get("check") == "1",
+    )
+
+
+@bp.route("/references", methods=["POST"])
+def references_save():
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        flash("Choose an export file first.")
+        return redirect(url_for("console.references_page"))
+    try:
+        citations.save_export(upload)
+        flash(f"Kept {upload.filename}. The next lookup reads its DOIs.")
+    except ValueError as error:
+        flash(str(error))
+    return redirect(url_for("console.references_page"))
+
+
 # ---- Keys ----
 
 @bp.route("/keys")
 def keys_page():
-    return render_template("keys.html", store=keys.page_view())
+    return redirect(url_for("console.models_page") + "#keys")
 
 
 @bp.route("/keys/add", methods=["POST"])
@@ -738,14 +772,14 @@ def keys_add():
         flash("Key saved.")
     except ValueError as error:
         flash(str(error))
-    return redirect(url_for("console.keys_page"))
+    return redirect(url_for("console.models_page") + "#keys")
 
 
 @bp.route("/keys/delete", methods=["POST"])
 def keys_delete():
     keys.delete_key(request.form.get("name", ""))
     flash("Key deleted.")
-    return redirect(url_for("console.keys_page"))
+    return redirect(url_for("console.models_page") + "#keys")
 
 
 @bp.route("/keys/assign", methods=["POST"])
@@ -761,4 +795,4 @@ def keys_assign():
         flash("Saved.")
     except ValueError as error:
         flash(str(error))
-    return redirect(url_for("console.keys_page"))
+    return redirect(url_for("console.models_page") + "#keys")

@@ -80,12 +80,15 @@ TIPS = {
         "Each number opens what is behind it.",
         "Copy PDFs in, or link a folder you already keep them in.",
         "Tick items to process only those, or to skip them in a stage.",
+        "Process items can run just one of your lists.",
+        "The filters above the list combine. Clear filters brings everything back.",
+        "Click a year bar to see only those years, or type a range under it.",
         "Mark chapters splits a book where you say.",
         "Look up citations finds each paper's DOI for free: in the paper, in Zotero, or on Crossref.",
     ],
     "apps": [
-        "Every app works on its own. Open one to see what it can do.",
-        "Each app page has a Settings card for how it runs.",
+        "Every worker works on its own. Open one to see all it can do.",
+        "Each worker's page has a Settings card for how it runs.",
     ],
     "explore": [
         "Advanced search looks in one part of the briefs, such as their methods.",
@@ -113,7 +116,7 @@ TIPS = {
     ],
     "explore/citations": [
         "Looking papers up by DOI and on Crossref is free. Run it from the Library.",
-        "Connect Zotero and I read your DOIs straight from it.",
+        "Connect Zotero in Settings and I read your DOIs straight from it.",
         "Each paper page shows how it was found.",
     ],
     "explore/lists": [
@@ -160,14 +163,17 @@ TIPS = {
     ],
     "folders": [
         "Link the folder your reference manager uses. I only read from it.",
+        "Each worker's own folders are made the first time it runs.",
     ],
     "models": [
-        "Claude Haiku is the cheapest. Sonnet writes richer notes.",
-        "A model on this computer keeps every item on this computer.",
+        "One choice here writes for every worker. Choose per worker only when one should differ.",
+        "A model on this computer needs no key and keeps every item on this computer.",
         "Show models asks the server which models it has.",
-    ],
-    "keys": [
         "Keys are kept on this computer, outside your project folder.",
+    ],
+    "references": [
+        "Connect Zotero and I read your DOIs straight from it, never changing anything.",
+        "No Zotero? An export file works too.",
     ],
     "guide": [
         "Each worker has its own page in the guide.",

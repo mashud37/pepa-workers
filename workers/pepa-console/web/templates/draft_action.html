@@ -4,9 +4,8 @@
 {% block content %}
 {% include "_draft_tabs.html" %}
 
-{% if missing %}
-{% with missing_app = info.app %}{% include "_missing.html" %}{% endwith %}
-{% else %}
+{% include "_missing.html" %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
 <form method="post" action="{{ url_for('draft.action_save', action=action) }}" enctype="multipart/form-data">
   <input type="hidden" name="token" value="{{ token }}">
   {% if action == "outline" %}
@@ -74,7 +73,8 @@
   {% if action == "outline" %}<p class="supporting">{% if skeletons %}An outline can follow a structure learned from your papers. <a href="{{ url_for('draft.structures_page') }}">See the structures</a>{% else %}No structures learned yet, so the model chooses one. <a href="{{ url_for('draft.structures_page') }}">Learn them under Structures</a>{% endif %}</p>{% endif %}
   <div class="form-actions"><button class="filled">Next</button></div>
 </form>
-{% endif %}
+</div>
+
 
 {% if outputs %}
 <h2 class="section-title">{% if action == "outline" %}Outlines{% elif action == "draft" %}Sketches{% elif action == "feedback" %}Feedback{% else %}Gap reports{% endif %}</h2>

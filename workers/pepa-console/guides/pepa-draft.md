@@ -1,7 +1,7 @@
 # pepa-draft
 
 Sketches a paper in prose, section by section, from a pepa-plan outline and pepa-review literature
-notes, so an idea can be read and tested before committing to it. It needs an Anthropic key, and the review index
+notes, so an idea can be read and tested before committing to it. It needs a model, chosen on the **Models** page, and the review index
 pepa-review built.
 
 ## How it works

@@ -69,10 +69,12 @@ APPS: list[App] = [
             {"name": "--force", "type": "bool", "help": "Redo papers already processed"},
             {"name": "--mode", "type": "choice", "choices": MODES, "help": "Execution mode (default: auto)"},
             {"name": "--approve-cost", "type": "dollars", "help": "Spend up to this many dollars without asking"},
+            {"name": "--wait", "type": "bool", "help": "In batch mode, wait for the batch and write its papers"},
         )),
         Command("batches", "safe", "Check batches sent to Anthropic and write the papers of those that ended", fields=(
             {"name": "--cancel", "type": "text", "help": "Batch to stop; answered requests are still written"},
             {"name": "--forget", "type": "text", "help": "Collected batch to remove from the list"},
+            {"name": "--wait", "type": "bool", "help": "Wait until every open batch has ended and its papers are written"},
         )),
         Command("clean", "safe", "List failed outputs, delete nothing", default_flags=("-n",), fields=(
             {"name": "--output", "type": "folder", "help": "Output folder to check (default: output/)"},

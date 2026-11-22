@@ -181,6 +181,17 @@ def work_of(stem):
     return stem
 
 
+def facts_by_work():
+    """Each looked-up work's facts by its PDF's name; a book takes its first chapter's."""
+    found = {}
+    data = citation_data() or {}
+    for stem in sorted(data):
+        work = work_of(stem)
+        if work not in found:
+            found[work] = data[stem]
+    return found
+
+
 def looked_up_works():
     """The works the lookup found, and those the free sources could not find, each by its PDF's name."""
     found = set()

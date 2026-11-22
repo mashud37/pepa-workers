@@ -3,9 +3,8 @@
 {% block content %}
 {% include "_explore_tabs.html" %}
 
-{% if missing %}
 {% include "_missing.html" %}
-{% else %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
 <form method="post" action="{{ url_for('explore.ask_start') }}" data-busy="Asking…">
   <input type="hidden" name="token" value="{{ token }}">
   <p class="supporting section-note">Ask about the literature: what a debate turns on, who disagrees with whom, which methods a field uses. The answer draws on the closest papers{% if list_name %} in {{ list_name }}{% endif %}, and you can follow up.</p>
@@ -21,7 +20,8 @@
   {% if estimate and not estimate.no_reply %}<p class="meta">Each question: {{ estimate.words }}</p>{% elif estimate %}<p class="meta">{{ estimate.no_reply }}</p>{% endif %}
   <div class="form-actions"><button class="filled">Ask</button></div>
 </form>
-{% endif %}
+</div>
+
 
 {% if conversations %}
 <h2 class="section-title">Earlier questions</h2>

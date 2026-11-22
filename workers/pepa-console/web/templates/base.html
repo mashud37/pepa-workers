@@ -9,25 +9,27 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
+{% import "_icons.html" as icon %}
 <body{% if running %} class="busy"{% endif %}>
 <a class="skip" href="#content">Skip to content</a>
 {% set section = request.path.split("/")[1] %}
 <header class="top">
   <a class="brand" href="{{ url_for('console.library') }}">pepa</a>
   <nav class="tabs" aria-label="Main">
-    <a href="{{ url_for('console.library') }}"{% if section in ["", "papers"] %} aria-current="page"{% endif %}>Library</a>
-    <a href="{{ url_for('explore.explore_page') }}"{% if section in ["explore", "paper"] %} aria-current="page"{% endif %}>Explore</a>
+    <a href="{{ url_for('console.library') }}"{% if section in ["", "papers", "paper"] or request.path == "/explore/lists" %} aria-current="page"{% endif %}>Library</a>
+    <a href="{{ url_for('explore.explore_page') }}"{% if section == "explore" and request.path != "/explore/lists" %} aria-current="page"{% endif %}>Explore</a>
     <a href="{{ url_for('draft.draft_home') }}"{% if section == "draft" %} aria-current="page"{% endif %}>Ideas</a>
-    <a href="{{ url_for('console.jobs_page') }}"{% if section == "jobs" %} aria-current="page"{% endif %}>Jobs<span class="badge" data-running{% if not running %} hidden{% endif %}><span class="visually-hidden">running: </span>{{ running }}</span></a>
-    <a href="{{ url_for('console.apps_page') }}"{% if section in ["apps", "view", "browse"] %} aria-current="page"{% endif %}>Apps</a>
-    <a href="{{ url_for('console.folders_page') }}"{% if section in ["folders", "models", "keys"] %} aria-current="page"{% endif %}>Settings</a>
-    <a href="{{ url_for('console.guide_page', name='index') }}"{% if section == "guide" %} aria-current="page"{% endif %}>Guide</a>
   </nav>
+  <nav class="top-actions" aria-label="More">
+    <a class="icon-link" href="{{ url_for('console.jobs_page') }}" aria-label="Jobs" title="Jobs"{% if section == "jobs" %} aria-current="page"{% endif %}>{{ icon.activity() }}<span class="badge" data-running{% if not running %} hidden{% endif %}><span class="visually-hidden">running: </span>{{ running }}</span></a>
+    <a class="icon-link" href="{{ url_for('console.folders_page') }}" aria-label="Settings" title="Settings"{% if section in ["folders", "models", "keys", "references", "apps", "view", "browse"] %} aria-current="page"{% endif %}>{{ icon.settings() }}</a>
+    <a class="icon-link" href="{{ url_for('console.guide_page', name='index') }}" aria-label="Guide" title="Guide"{% if section == "guide" %} aria-current="page"{% endif %}>{{ icon.help() }}</a>
   <button type="button" class="icon theme-toggle" data-theme-toggle aria-label="Theme" title="Theme: follow the system, light, or dark">
     <svg class="icon-svg theme-system" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/></svg>
     <svg class="icon-svg theme-light" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.22 5.64l1.42-1.42 2.12 2.12-1.42 1.42zm12.02 12.02 1.42-1.42 2.12 2.12-1.42 1.42zM4.22 18.36l2.12-2.12 1.42 1.42-2.12 2.12zM16.24 6.34l2.12-2.12 1.42 1.42-2.12 2.12z"/></svg>
     <svg class="icon-svg theme-dark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg>
   </button>
+  </nav>
 </header>
 
 <main id="content" tabindex="-1">

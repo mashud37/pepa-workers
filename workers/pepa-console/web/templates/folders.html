@@ -2,34 +2,7 @@
 {% import "_icons.html" as icon %}
 {% block title %}Folders · Settings · pepa{% endblock %}
 {% block content %}
-{% include "_settings_tabs.html" %}
-<div class="page-head">
-  <div class="heading">
-    <p class="supporting">Where each worker reads and writes. A folder you link is only ever read: nothing in it is written, moved or renamed.</p>
-  </div>
-</div>
-
-<h2 class="section-title">Project folder</h2>
-<div class="list">
-  <div class="row-item static place">
-    <span class="name">Every app's own files</span>
-    <span class="role">Writes</span>
-    <span class="supporting mono">{{ project }}</span>
-    <div class="actions">
-      <button type="button" class="text" data-pick data-app="" data-slot="project" data-path="{{ project }}" data-label="Project folder">Change</button>
-      <form method="post" action="{{ url_for('console.folders_open') }}">
-        <input type="hidden" name="token" value="{{ token }}">
-        <input type="hidden" name="path" value="{{ project }}">
-        <button class="icon" aria-label="Open the project folder in the file manager">{{ icon.open_new() }}</button>
-      </form>
-    </div>
-  </div>
-</div>
-
-{% for app in apps %}
-<h2 class="section-title">{{ app.name }}</h2>
-<div class="list">
-  {% for row in app.rows %}
+{% macro place_row(app, row) %}
   <div class="row-item static place">
     <span class="name">{{ row.label }}</span>
     <span class="role">{% if row.role == "reads" %}Reads{% else %}Writes{% endif %}</span>
@@ -37,7 +10,7 @@
     {% if not row.is_default %}<span class="chip">Linked by you</span>{% elif row.from_app != app.name %}<span class="chip">{{ row.from_app }}'s output</span>{% else %}<span class="chip">Its own folder</span>{% endif %}
     {% if row.read_only %}<span class="chip">Read only</span>{% endif %}
     {% if row.deep %}<span class="chip">With sub-folders</span>{% endif %}
-    {% if not row.exists %}<span class="chip missing">Not there yet</span>{% endif %}
+    {% if not row.exists %}<span class="chip">Made on first use</span>{% endif %}
     <div class="actions">
       {% if row.can_scan and (row.deeper or row.deep) %}
       <form method="post" action="{{ url_for('console.folders_subfolders') }}">
@@ -56,11 +29,48 @@
       </form>
     </div>
   </div>
-  {% endfor %}
-</div>
-{% endfor %}
+{% endmacro %}
 
-<p class="meta footnote">{{ store }}</p>
+{% include "_settings_tabs.html" %}
+<div class="page-head">
+  <div class="heading">
+    <p class="supporting">Where each worker reads and writes. A folder you link is only ever read: nothing in it is written, moved or renamed.</p>
+  </div>
+</div>
+
+<h2 class="section-title">Project folder</h2>
+<div class="list">
+  <div class="row-item static place">
+    <span class="name">Every worker's own files</span>
+    <span class="role">Writes</span>
+    <span class="supporting mono">{{ project }}</span>
+    <div class="actions">
+      <button type="button" class="text" data-pick data-app="" data-slot="project" data-path="{{ project }}" data-label="Project folder">Change</button>
+      <form method="post" action="{{ url_for('console.folders_open') }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="path" value="{{ project }}">
+        <button class="icon" aria-label="Open the project folder in the file manager">{{ icon.open_new() }}</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<h2 class="section-title">Your PDFs</h2>
+<div class="list">
+  {% for app in apps if app.name == "pepa-prep" %}{% for row in app.rows if row.slot == "sources" %}{{ place_row(app, row) }}{% endfor %}{% endfor %}
+</div>
+
+<details class="per-worker">
+  <summary>Each worker's folders</summary>
+  {% for app in apps %}
+  <h2 class="section-title">{{ app.name }}</h2>
+  <div class="list">
+    {% for row in app.rows %}{{ place_row(app, row) }}{% endfor %}
+  </div>
+  {% endfor %}
+</details>
+
+<p class="meta footnote">Settings are kept in <span class="mono">{{ settings_folder }}</span></p>
 
 <dialog id="pick" class="dialog wide" data-browse="{{ url_for('console.folders_browse') }}">
   <form method="post" action="{{ url_for('console.folders_set') }}">

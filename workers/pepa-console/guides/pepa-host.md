@@ -24,8 +24,8 @@ the `gcloud` command. On Azure the server's key protects it.
    with `gcloud auth login`, or the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
    with `az login`. **install** shows which hosts are ready.
 2. Run **deploy** and choose the host, the server, and the project or subscription that pays for it.
-3. On **Models**, choose **Your own cloud** for a worker and pick the server with **Choose**. Its
-   key goes to the **Keys** page by itself.
+3. On **Models**, choose **Your own cloud** and pick the server with **Choose**. Its key is stored
+   by itself.
 4. **remove** deletes a server.
 
 ## Cost
@@ -44,4 +44,4 @@ the last Azure server offers to delete that registry too. Estimates only; check 
 pepa-host deploys to Google Cloud and Azure only. Both images, in pepa-host's `images` folder, run on
 any host that runs a container: build one, set its `API_KEY` variable to a long random key, and serve
 port 8080 over HTTPS. On AWS, an EC2 instance does this, with a GPU for the large server. Enter its
-address followed by `/v1` on **Models** and the key on **Keys** as `PEPA_LLM_API_KEY`.
+address followed by `/v1` on **Models**, under **Another service**, with its key.

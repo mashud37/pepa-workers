@@ -1,6 +1,6 @@
 <label class="field"><span>{{ field.label }}</span>
   {% if field.choices %}
-  <select name="{{ field.variable }}"{% if field.main %} data-mode{% endif %}>
+  <select name="{{ field.variable }}">
     {% if not field.default %}<option value="">Default</option>{% endif %}
     {% for value, label in field.choices.items() %}<option value="{{ value }}"{% if value == (field.value or field.default) %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>

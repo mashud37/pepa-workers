@@ -1,6 +1,6 @@
 # pepa-plan
 
-Turns a paper idea into an outline, paragraph by paragraph. It needs an Anthropic key.
+Turns a paper idea into an outline, paragraph by paragraph. It needs a model, chosen on the **Models** page.
 
 ## How it works
 

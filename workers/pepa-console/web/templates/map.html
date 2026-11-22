@@ -57,9 +57,8 @@
 </div>
 {% endif %}
 
-{% if missing %}
 {% include "_missing.html" %}
-{% else %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
 <section class="card start make-map" aria-labelledby="make-map-title">
   <h2 class="title" id="make-map-title">Make a map</h2>
   <form method="get" action="{{ url_for('explore.map_new') }}" class="filter">
@@ -72,5 +71,6 @@
     <button class="tonal">Next</button>
   </form>
 </section>
-{% endif %}
+</div>
+
 {% endblock %}

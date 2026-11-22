@@ -1,94 +1,198 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icon %}
 {% block title %}Models · Settings · pepa{% endblock %}
 {% block content %}
 {% include "_settings_tabs.html" %}
 <div class="page-head">
   <div class="heading">
-    <p class="supporting">Which model writes for each app, and where it runs. Keys go under Keys.</p>
+    <p class="supporting">The model that writes summaries, notes, outlines and sketches, and its key. Preparing PDFs and searching need none.</p>
   </div>
 </div>
 
-<form method="post" action="{{ url_for('console.models_save') }}">
+<form method="post" action="{{ url_for('console.models_save') }}" autocomplete="off">
   <input type="hidden" name="token" value="{{ token }}">
-  {% for app in page.apps %}
-  <section class="card model-card model-scope" aria-labelledby="{{ app.name }}-title">
-    <h2 class="title" id="{{ app.name }}-title">{{ app.name }}</h2>
-    <div class="routes" role="radiogroup" aria-label="Where {{ app.name }}'s model runs">
-      <label class="route"><input type="radio" name="{{ app.name }}|route" value=""{% if not app.chosen.route %} checked{% endif %}><span class="route-name">Its own settings</span><span class="route-detail">Whatever its settings file says</span></label>
+  {% set every = page.every_worker %}
+  <section class="card model-card" aria-labelledby="all-title">
+    <h2 class="title" id="all-title">Writes for every worker</h2>
+    <div class="routes" role="radiogroup" aria-label="Where the model runs">
       {% for value, route in page.routes.items() %}
-      <label class="route"><input type="radio" name="{{ app.name }}|route" value="{{ value }}"{% if app.chosen.route == value %} checked{% endif %}><span class="route-name">{{ route.label }}</span><span class="route-detail">{{ route.detail }}</span></label>
+      <label class="route"><input type="radio" name="all|route" value="{{ value }}"{% if every.route == value %} checked{% endif %}><span class="route-name">{{ route.label }}</span><span class="route-detail">{{ route.detail }}</span></label>
       {% endfor %}
     </div>
 
     <div class="route-fields when-claude">
-      {% for slot in app.slots %}
-      <label class="field"><span>{{ slot.label }}</span>
-        <select name="{{ app.name }}|{{ slot.setting }}|claude">
-          <option value="" data-detail="The app's own choice">Default: {% for model in page.claude_models if model.value == slot.default %}{{ model.label }}{% endfor %}</option>
-          {% for model in page.claude_models %}<option value="{{ model.value }}" data-detail="{{ model.detail }}"{% if app.chosen.route == 'claude' and app.chosen[slot.setting] == model.value %} selected{% endif %}>{{ model.label }}</option>{% endfor %}
-        </select>
-        <small class="hint">{{ slot.help }}</small>
+      <label class="field wide"><span>Claude API key</span>
+        <input type="password" name="key|ANTHROPIC_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.ANTHROPIC_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
+        <small class="hint">Stored on this computer only. Each worker writes with its usual Claude model; choose per worker below to change one.</small>
       </label>
-      {% endfor %}
     </div>
 
     <div class="route-fields when-server">
       <div class="field wide"><span>Server address</span>
         <div class="combo">
-          <input type="text" name="{{ app.name }}|base_url" value="{{ app.chosen.base_url }}" placeholder="https://… ending in /v1" data-address>
+          <input type="text" name="all|base_url" value="{{ every.base_url }}" placeholder="https://… ending in /v1" data-address>
           <button type="button" class="text" data-pick-address>Choose</button>
         </div>
-        <small class="hint when-service">The provider's address. Its key goes on the Keys page as PEPA_LLM_API_KEY.</small>
         <small class="hint when-computer">Start the program first; a server on this computer needs no key.</small>
-        <small class="hint when-cloud">Choose a server deployed with pepa-host; its key goes to the Keys page by itself.</small>
+        <small class="hint when-cloud">Choose a server deployed with pepa-host; its key is stored by itself.</small>
       </div>
-      {% for slot in app.slots %}
-      <div class="field"><span>{{ slot.label }}</span>
+      <div class="field"><span>Model</span>
         <div class="combo">
-          <input type="text" name="{{ app.name }}|{{ slot.setting }}|server" value="{% if app.chosen.route not in ['', 'claude'] %}{{ app.chosen[slot.setting] }}{% endif %}" placeholder="{% if slot.setting == 'quality_model' %}Same as the other{% else %}For example qwen3:8b{% endif %}" data-model-name>
-          <button type="button" class="text" data-list-models data-app="{{ app.name }}" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
+          <input type="text" name="all|model|server" value="{% if every.route not in ['', 'claude'] %}{{ every.model }}{% endif %}" placeholder="For example qwen3:8b" data-model-name>
+          <button type="button" class="text" data-list-models data-app="all" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
         </div>
-        <small class="hint">{{ slot.help }}</small>
       </div>
-      {% endfor %}
+      <label class="field when-service"><span>API key for this service</span>
+        <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
+        <small class="hint">Stored on this computer only.</small>
+      </label>
     </div>
-    {% if app.name == "pepa-review" %}
-    <div class="embedding-card model-scope">
-      <h3 class="title">Embeddings</h3>
-      <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. pepa-draft uses the same choice. After a change, run the index with Rebuild from scratch ticked.</p>
-      <div class="fields">
-        <label class="field"><span>Provider</span>
-          <select name="embedding|provider">
-            <option value="" data-detail="Whatever their settings files say">Their own settings</option>
-            {% for provider in page.embed_providers %}<option value="{{ provider.value }}" data-detail="{{ provider.detail }}"{% if provider.value == page.embedding.provider %} selected{% endif %}>{{ provider.label }}</option>{% endfor %}
-          </select>
-        </label>
+  </section>
+
+  <section class="card model-card embedding-card" id="embeddings" aria-labelledby="embeddings-title">
+    <h2 class="title" id="embeddings-title">Embeddings</h2>
+    <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. After a change, build the review index again with Rebuild from scratch ticked.</p>
+    <div class="fields">
+      <label class="field"><span>Provider</span>
+        <select name="embedding|provider">
+          <option value="" data-detail="Finding by meaning stays off">None chosen</option>
+          {% for provider in page.embed_providers %}<option value="{{ provider.value }}" data-detail="{{ provider.detail }}"{% if provider.value == page.embedding.provider %} selected{% endif %}>{{ provider.label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="route-fields when-embed-gemini">
+      <label class="field wide"><span>Gemini API key</span>
+        <input type="password" name="key|GEMINI_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.GEMINI_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
+        <small class="hint">Stored on this computer only.</small>
+      </label>
+    </div>
+    <div class="route-fields when-embed-server">
+      <div class="field wide"><span>Server address</span>
+        <div class="combo">
+          <input type="text" name="embedding|base_url" value="{{ page.embedding.base_url }}" placeholder="https://… ending in /v1" data-address>
+          <button type="button" class="text" data-pick-address>Choose</button>
+        </div>
       </div>
-      <div class="route-fields when-embed-server">
+      <div class="field"><span>Model</span>
+        <div class="combo">
+          <input type="text" name="embedding|model" value="{{ page.embedding.model }}" placeholder="For example bge-m3" data-model-name>
+          <button type="button" class="text" data-list-models data-app="embedding" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
+        </div>
+      </div>
+      <label class="field"><span>API key, for a hosted service</span>
+        <input type="password" name="key|PEPA_EMBED_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_EMBED_API_KEY %}Saved. Paste a new one to replace it{% else %}None needed on this computer{% endif %}">
+      </label>
+    </div>
+  </section>
+
+  <details class="per-worker"{% if page.own_choices %} open{% endif %}>
+    <summary>Choose per worker</summary>
+    {% for app in page.apps %}
+    <section class="card model-card" aria-labelledby="{{ app.name }}-title">
+      <h2 class="title" id="{{ app.name }}-title">{{ app.label }}</h2>
+      <div class="routes" role="radiogroup" aria-label="Where the model for {{ app.label | lower }} runs">
+        <label class="route"><input type="radio" name="{{ app.name }}|route" value=""{% if not app.chosen.route %} checked{% endif %}><span class="route-name">Same as every worker</span><span class="route-detail">The choice above</span></label>
+        {% for value, route in page.routes.items() %}
+        <label class="route"><input type="radio" name="{{ app.name }}|route" value="{{ value }}"{% if app.chosen.route == value %} checked{% endif %}><span class="route-name">{{ route.label }}</span><span class="route-detail">{{ route.detail }}</span></label>
+        {% endfor %}
+      </div>
+
+      <div class="route-fields when-claude">
+        {% for slot in app.slots %}
+        <label class="field"><span>{{ slot.label }}</span>
+          <select name="{{ app.name }}|{{ slot.setting }}|claude">
+            <option value="" data-detail="The usual choice">Usual: {% for model in page.claude_models if model.value == slot.default %}{{ model.label }}{% endfor %}</option>
+            {% for model in page.claude_models %}<option value="{{ model.value }}" data-detail="{{ model.detail }}"{% if app.chosen.route == 'claude' and app.chosen[slot.setting] == model.value %} selected{% endif %}>{{ model.label }}</option>{% endfor %}
+          </select>
+          <small class="hint">{{ slot.help }}</small>
+        </label>
+        {% endfor %}
+      </div>
+
+      <div class="route-fields when-server">
         <div class="field wide"><span>Server address</span>
           <div class="combo">
-            <input type="text" name="embedding|base_url" value="{{ page.embedding.base_url }}" placeholder="https://… ending in /v1" data-address>
+            <input type="text" name="{{ app.name }}|base_url" value="{{ app.chosen.base_url }}" placeholder="https://… ending in /v1" data-address>
             <button type="button" class="text" data-pick-address>Choose</button>
           </div>
-          <small class="hint">A hosted provider's key goes on the Keys page as PEPA_EMBED_API_KEY.</small>
         </div>
-        <div class="field"><span>Model</span>
+        {% for slot in app.slots %}
+        <div class="field"><span>{{ slot.label }}</span>
           <div class="combo">
-            <input type="text" name="embedding|model" value="{{ page.embedding.model }}" placeholder="For example bge-m3" data-model-name>
-            <button type="button" class="text" data-list-models data-app="embedding" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
+            <input type="text" name="{{ app.name }}|{{ slot.setting }}|server" value="{% if app.chosen.route not in ['', 'claude'] %}{{ app.chosen[slot.setting] }}{% endif %}" placeholder="{% if slot.setting == 'quality_model' %}Same as the other{% else %}For example qwen3:8b{% endif %}" data-model-name>
+            <button type="button" class="text" data-list-models data-app="{{ app.name }}" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
           </div>
+          <small class="hint">{{ slot.help }}</small>
         </div>
+        {% endfor %}
       </div>
-    </div>
-    {% elif app.name == "pepa-draft" %}
-    <p class="supporting embedding-note">Finds papers with the embeddings chosen under pepa-review.</p>
-    {% endif %}
-  </section>
-  {% endfor %}
+    </section>
+    {% endfor %}
+  </details>
 
   <div class="form-actions"><button class="filled">Save</button></div>
 </form>
 
+<details class="per-worker" id="keys">
+  <summary>Stored keys</summary>
+  <div class="page-head">
+    <p class="supporting">Keys typed above are stored here. A worker that needs a different key gets it here.</p>
+    <button type="button" class="tonal" data-open="key-dialog">{{ icon.plus() }}Add key</button>
+  </div>
+  {% if store.stored %}
+  <div class="list">
+    {% for key in store.stored %}
+    <div class="row-item static">
+      <span class="name">{{ key.name }}</span>
+      <span class="supporting mono">{{ key.variable }}</span>
+      <span class="meta">{% if key.used_by %}{{ key.used_by | length }} worker{% if key.used_by | length != 1 %}s{% endif %}{% else %}Unused{% endif %}</span>
+      <form method="post" action="{{ url_for('console.keys_delete') }}" data-confirm="Delete {{ key.name }}?" data-confirm-detail="Workers using it are left with none." data-confirm-button="Delete">
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="name" value="{{ key.name }}">
+        <button class="icon" aria-label="Delete {{ key.name }}">{{ icon.remove() }}</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  <form class="card table-card" method="post" action="{{ url_for('console.keys_assign') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <table>
+      {% for app in store.apps %}
+      {% for row in app.rows %}
+      <tr>
+        <td class="app-cell">{% if loop.first %}{{ app.name }}{% endif %}</td>
+        <td class="mono supporting">{{ row.variable }}</td>
+        <td class="select-cell">
+          <select name="assign|{{ app.name }}|{{ row.variable }}" aria-label="{{ app.name }} {{ row.variable }}">
+            <option value="">None chosen</option>
+            {% for option in row.options %}<option{% if option == row.chosen %} selected{% endif %}>{{ option }}</option>{% endfor %}
+          </select>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    </table>
+    <div class="form-actions"><button class="filled">Save</button></div>
+  </form>
+  {% else %}
+  <p class="supporting">No keys stored yet.</p>
+  {% endif %}
+</details>
+
+<dialog id="key-dialog" class="dialog">
+  <form method="post" action="{{ url_for('console.keys_add') }}" autocomplete="off">
+    <input type="hidden" name="token" value="{{ token }}">
+    <h2>Add key</h2>
+    <label class="field"><span>Name</span><input type="text" name="name" placeholder="my-key" required></label>
+    <label class="field"><span>Variable</span><select name="variable">{% for variable in store.variables %}<option>{{ variable }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Value</span><input type="password" name="value" autocomplete="new-password" required></label>
+    <label class="check"><input type="checkbox" name="everywhere" checked><span>Use for every worker without a key</span></label>
+    <div class="actions">
+      <button type="button" class="text" data-close>Cancel</button>
+      <button class="filled">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <script type="application/json" id="addresses">{{ page.addresses | tojson }}</script>
-<p class="meta footnote">{{ page.file }}</p>
 {% endblock %}

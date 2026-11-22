@@ -2,7 +2,7 @@
 
 Summarises each paper into three documents: a **brief** with the same fields for every paper, a
 **rundown** of the paper paragraph by paragraph, and **quotes** checked word for word against the
-source. It needs an Anthropic key.
+source. It needs a model, chosen on the **Models** page.
 
 ## How it works
 

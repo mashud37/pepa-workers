@@ -1,5 +1,5 @@
-"""Keep which model and server each app uses, and hand the choices to its jobs as environment variables.
-Apps left on their own settings keep reading their own file.
+"""Keep the model that writes for every worker, or for one, and hand it to each job as environment variables.
+The Models page and every model gate read these.
 """
 import json
 import os
@@ -134,8 +134,25 @@ KEY_FOR_ROUTE = {
 }
 KEY_FOR_EMBEDDING = {
     "gemini": "GEMINI_API_KEY",
-    "openai-compatible": "",
+    "openai-compatible": "PEPA_EMBED_API_KEY",
 }
+# The name a key typed on the Models page is stored under, by the variable it arrives in.
+KEY_NAMES = {
+    "ANTHROPIC_API_KEY": "claude",
+    "PEPA_LLM_API_KEY": "model-service",
+    "GEMINI_API_KEY": "gemini",
+    "PEPA_EMBED_API_KEY": "embedding-service",
+}
+EVERY_WORKER = "all"
+WORKER_LABELS = {
+    "pepa-sum": "Summaries",
+    "pepa-review": "Notes, gap checks and the map",
+    "pepa-plan": "Outlines",
+    "pepa-draft": "Sketches",
+}
+EVERY_WORKER_SLOTS = [
+    {"setting": "model", "label": "Model", "help": "Writes for every worker."},
+]
 
 SERVER_LIMITS = {
     "pepa-sum": {"context_tokens": "PEPA_CONTEXT_TOKENS", "concurrency": "PEPA_MAX_CONCURRENCY"},
@@ -170,7 +187,7 @@ def load_store():
     if store_file().exists():
         data = json.loads(store_file().read_text(encoding="utf-8"))
     generation = {}
-    for app_name in GENERATION:
+    for app_name in list(GENERATION) + [EVERY_WORKER]:
         saved = data.get("generation", {}).get(app_name, {})
         generation[app_name] = dict(BLANK_GENERATION)
         for setting in BLANK_GENERATION:
@@ -222,17 +239,30 @@ def check_server(base_url, model, what):
         raise ValueError(f"{what}: name the model the server should use.")
 
 
+def chosen_for(app_name, store):
+    """The generation choice an app writes with: its own when it has one, else the one for every worker."""
+    own = store["generation"][app_name]
+    if own["route"]:
+        return own
+    return store["generation"][EVERY_WORKER]
+
+
 def save_choices(form):
     """Check and store the Models page form, whose fields are named `app|setting` and `embedding|setting`.
+
+    The choice for every worker is named `all|setting`; an app left without a route of its own uses it.
 
     Raises:
         ValueError: an unknown route, or a server choice without address or model.
     """
     store = {"generation": {}, "embedding": {}}
-    for app_name, app in GENERATION.items():
+    choices = {EVERY_WORKER: {"slots": EVERY_WORKER_SLOTS}}
+    choices.update(GENERATION)
+    for app_name, app in choices.items():
+        what = WORKER_LABELS.get(app_name, "Every worker")
         route = form.get(f"{app_name}|route", "").strip()
         if route and route not in ROUTES:
-            raise ValueError(f"{app_name} has no route called {route}.")
+            raise ValueError(f"{what}: there is no route called {route}.")
         field_kind = "claude" if route == "claude" else "server"
         chosen = dict(BLANK_GENERATION)
         chosen["route"] = route
@@ -244,9 +274,13 @@ def save_choices(form):
         if server and not chosen["model"]:
             chosen["model"] = server["model"]
         if route and route != "claude":
-            check_server(chosen["base_url"], chosen["model"], app_name)
+            check_server(chosen["base_url"], chosen["model"], what)
         if server:
-            keys.use_server_key(app_name, f"pepa-host-{server['name']}", server["key"])
+            users = [app_name]
+            if app_name == EVERY_WORKER:
+                users = list(GENERATION)
+            for user in users:
+                keys.use_server_key(user, f"pepa-host-{server['name']}", server["key"])
         store["generation"][app_name] = chosen
 
     for setting in BLANK_EMBEDDING:
@@ -342,8 +376,8 @@ def environment_for(app_name):
     own environment wins, and an app left on its own settings receives nothing."""
     store = load_store()
     wanted = {}
-    if app_name in GENERATION and store["generation"][app_name]["route"]:
-        wanted.update(generation_variables(app_name, store["generation"][app_name]))
+    if app_name in GENERATION and chosen_for(app_name, store)["route"]:
+        wanted.update(generation_variables(app_name, chosen_for(app_name, store)))
     if app_name in EMBEDDING and store["embedding"]["provider"]:
         for setting, value in store["embedding"].items():
             if value:
@@ -356,24 +390,46 @@ def environment_for(app_name):
     return environment
 
 
+def has_key(app_name, variable):
+    """Whether a job of this app receives a key in this variable, from the console's environment or the key store."""
+    return bool(os.environ.get(variable)) or variable in keys.environment_for(app_name)
+
+
 def missing_choice(app_name, needs):
-    """The page where a step gets what it still lacks before it can run: "keys", "models", or "" when nothing.
+    """What a step still lacks before it can run: "model", "key", "embedding", or "" when nothing.
+
+    With no model chosen, an Anthropic key already given to the app still counts, as the apps write with Claude then.
 
     Args:
         needs: "generation" for a step that writes with a model, "embedding" for one that embeds.
     """
     store = load_store()
     if needs == "generation":
-        route = store["generation"][app_name]["route"] or "claude"
+        route = chosen_for(app_name, store)["route"]
+        if not route:
+            return "" if has_key(app_name, KEY_FOR_ROUTE["claude"]) else "model"
         variable = KEY_FOR_ROUTE[route]
     else:
         provider = store["embedding"]["provider"]
         if not provider:
-            return "models"
+            return "embedding"
+        if provider == "openai-compatible":
+            return ""
         variable = KEY_FOR_EMBEDDING[provider]
-    if not variable or os.environ.get(variable) or variable in keys.environment_for(app_name):
+    if not variable or has_key(app_name, variable):
         return ""
-    return "keys"
+    return "key"
+
+
+def key_saved(variable):
+    """Whether a key for this variable reaches every app that reads it, so the page can say one is saved."""
+    users = [app for app in keys.APPS if variable in app.keys]
+    if not users:
+        return False
+    for app in users:
+        if not has_key(app.name, variable):
+            return False
+    return True
 
 
 def page_view():
@@ -383,19 +439,40 @@ def page_view():
     for app_name, app in GENERATION.items():
         apps.append({
             "name": app_name,
+            "label": WORKER_LABELS[app_name],
             "chosen": store["generation"][app_name],
             "slots": app["slots"],
         })
+    saved_keys = {}
+    for variable in KEY_NAMES:
+        saved_keys[variable] = key_saved(variable)
     addresses = dict(ADDRESSES)
     addresses["cloud"] = []
     for server in deployed_servers():
         addresses["cloud"].append({"value": server["address"], "label": f"{server['name']} · {server['model']}"})
     return {
         "apps": apps,
+        "every_worker": store["generation"][EVERY_WORKER],
+        "own_choices": any(app["chosen"]["route"] for app in apps),
+        "saved_keys": saved_keys,
         "routes": ROUTES,
         "claude_models": CLAUDE_MODELS,
         "addresses": addresses,
         "embedding": store["embedding"],
         "embed_providers": EMBED_PROVIDERS,
-        "file": str(store_file()),
     }
+
+
+def save_typed_keys(form):
+    """Store each key typed on the Models page and give it to every app that reads its variable.
+
+    Returns:
+        how many keys were saved.
+    """
+    saved = 0
+    for variable, name in KEY_NAMES.items():
+        value = form.get(f"key|{variable}", "").strip()
+        if value:
+            keys.use_everywhere(name, variable, value)
+            saved += 1
+    return saved

@@ -3,7 +3,7 @@ Workers read the same files through `--list`, so a list made here feeds a review
 """
 from pathlib import Path
 
-from web import connections, paths
+from web import citations, connections, paths
 
 LISTS_FOLDER = Path("pepa-console") / "lists"
 FORBIDDEN = '\\/:*?"<>|'
@@ -54,6 +54,19 @@ def all_lists():
     found = []
     for path in sorted(lists_folder().glob("*.txt"), key=lambda path: path.stem.lower()):
         found.append({"name": path.stem, "count": len(read_list(path.stem))})
+    return found
+
+
+def lists_by_work():
+    """The lists each paper is in, by its own name and its book's, so a book's chapters count toward the book."""
+    found = {}
+    for entry in all_lists():
+        names = set()
+        for stem in read_list(entry["name"]):
+            names.add(stem)
+            names.add(citations.work_of(stem))
+        for name in names:
+            found.setdefault(name, []).append(entry["name"])
     return found
 
 

@@ -313,7 +313,7 @@ def start_patterns(dollars):
 # ---- Running an action ----
 
 def missing_for(action):
-    """What an action still lacks before it can run: "index", "models", "keys", or ""."""
+    """What an action still lacks before it can run: "index", "embedding", "model", "key", or ""."""
     app = ACTIONS[action]["app"]
     if action == "gaps":
         if not folders.index_built(folders.REVIEW_INDEX):

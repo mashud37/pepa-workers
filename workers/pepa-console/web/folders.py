@@ -90,7 +90,7 @@ def matching_names(stage):
     wanted = []
     for name in found["names"]:
         leaf = leaf_name(name)
-        if leaf.startswith(stage["prefix"]) and leaf.endswith(stage["suffix"]):
+        if leaf.startswith(stage["prefix"]) and leaf.lower().endswith(stage["suffix"]):
             wanted.append(name)
     return {"names": wanted, "capped": found["capped"]}
 
@@ -323,13 +323,16 @@ def copy_into(app_name, slot, files, required_suffix):
     left_out = []
     for file in files:
         target = folder / file["name"]
-        wrong_type = not file["name"].lower().endswith(required_suffix)
-        if not file["name"] or file["name"].startswith(".") or wrong_type or target.exists():
-            left_out.append(file["name"] or "(unnamed)")
-            continue
-        target.write_bytes(file["data"])
-        copied.append(file["name"])
-    return {"copied": sorted(set(copied)), "left_out": sorted(set(left_out)), "folder": str(folder)}
+        if not file["name"] or file["name"].startswith("."):
+            left_out.append({"name": file["name"] or "(unnamed)", "why": "no usable name"})
+        elif not file["name"].lower().endswith(required_suffix):
+            left_out.append({"name": file["name"], "why": f"not a {required_suffix} file"})
+        elif target.exists():
+            left_out.append({"name": file["name"], "why": "already there"})
+        else:
+            target.write_bytes(file["data"])
+            copied.append(file["name"])
+    return {"copied": sorted(set(copied)), "left_out": left_out, "folder": str(folder)}
 
 
 def write_new_file(app_name, slot, name, text):

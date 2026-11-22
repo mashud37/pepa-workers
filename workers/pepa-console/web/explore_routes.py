@@ -35,7 +35,7 @@ TAB_NAMES = {
 # ---- Helpers ----
 
 def missing_step(needs_embedding):
-    """What a pepa-review step still lacks: "index", "models" or "keys", or "" when it can run.
+    """What a pepa-review step still lacks: "index", "embedding", "model" or "key", or "" when it can run.
 
     Args:
         needs_embedding: True for a step that embeds a question or an outline as it runs.
@@ -253,8 +253,7 @@ def document_page():
         text=path.name if path else "",
         estimate=explore.document_estimate(path) if path else None,
         earlier=explore.earlier_finds(),
-        indexed=folders.index_built(folders.REVIEW_INDEX),
-        missing=models.missing_choice("pepa-review", "embedding"),
+        missing="index" if not folders.index_built(folders.REVIEW_INDEX) else models.missing_choice("pepa-review", "embedding"),
         lists=lists.all_lists(),
     )
 
@@ -364,27 +363,9 @@ def citations_page():
     return render_template(
         "citations.html",
         overview=citations.overview(),
-        export=citations.export_file(),
-        zotero=citations.zotero_status(),
         missing=len(citations.looked_up_works()["missing"]),
-        checking=request.args.get("check") == "1",
         shown=shown_run("biblio"),
     )
-
-
-@bp.route("/explore/citations", methods=["POST"])
-def citations_next():
-    upload = request.files.get("file")
-    if upload is None or not upload.filename:
-        flash("Choose an export file first.")
-        return redirect(url_for("explore.citations_page"))
-    try:
-        citations.save_export(upload)
-    except ValueError as error:
-        flash(str(error))
-        return redirect(url_for("explore.citations_page"))
-    flash(f"Kept {upload.filename}. The next lookup reads its DOIs.")
-    return redirect(url_for("explore.citations_page"))
 
 
 @bp.route("/explore/citations/new")

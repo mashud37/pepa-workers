@@ -11,7 +11,6 @@ OPTIONS_FILE_NAME = "options.json"
 # Each app's settings: the environment variable it arrives in, its label, and either its choices,
 # each value with the words shown for it, or the lowest and highest number it accepts. A setting
 # with a "default" sends that value when nothing was chosen, so a console run never stops to ask.
-# A "main" setting shows beside its stage in the Library's Process dialog; the rest sit under Settings.
 OPTIONS = {
     "pepa-prep": [
         {"variable": "PEPAPREP_BOOK_PAGES", "label": "Treat a PDF as a book over this many pages", "low": 20, "high": 2000},
@@ -23,7 +22,6 @@ OPTIONS = {
         {
             "variable": "PEPA_MODE",
             "label": "How to run",
-            "main": True,
             "default": "auto",
             "choices": {
                 "auto": "Auto: the fastest for this many items",
@@ -36,15 +34,6 @@ OPTIONS = {
             "llm": "Written by the model",
             "extractive": "Taken from the text, at no cost",
         }},
-        {
-            "variable": "PEPA_ON_EXISTING",
-            "label": "Items already summarised",
-            "default": "skip",
-            "choices": {
-                "skip": "Skip them",
-                "overwrite": "Summarise them again",
-            },
-        },
         {"variable": "PEPA_SPEED", "label": "Pace", "choices": {
             "eco": "Gentle, for a new or low-tier key",
             "balanced": "Balanced",
@@ -62,7 +51,6 @@ OPTIONS = {
         {
             "variable": "PEPAPLAN_MODE",
             "label": "How to run",
-            "main": True,
             "default": "auto",
             "choices": {
                 "auto": "Auto: the fastest for this many items",

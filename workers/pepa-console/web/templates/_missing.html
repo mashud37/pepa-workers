@@ -1,16 +1,21 @@
-{% if missing == "index" %}
-<div class="empty">
-  <h2>No review index yet</h2>
-  <p class="supporting">Run <strong>Update review index</strong> from the <a href="{{ url_for('console.library') }}">Library</a> once papers are summarised.</p>
-</div>
-{% elif missing == "models" %}
-<div class="empty">
-  <h2>No embedding model chosen</h2>
-  <p class="supporting"><a href="{{ url_for('console.models_page') }}">Choose an embedding model in Settings first.</a></p>
-</div>
-{% elif missing == "keys" %}
-<div class="empty">
-  <h2>No key for {{ missing_app | default("pepa-review") }}</h2>
-  <p class="supporting"><a href="{{ url_for('console.keys_page') }}">Add a key in Settings first.</a></p>
-</div>
+{% if missing %}
+<section class="card gate" aria-labelledby="gate-title">
+  {% if missing == "index" %}
+  <h2 class="title" id="gate-title">Build the review index first</h2>
+  <p class="supporting">This works from the review index, which turns every summary into numbers so papers can be found by meaning. It is built from the summaries in the Library.</p>
+  <a class="button filled" href="{{ url_for('console.library', run='pepa-review index') }}">Build the review index</a>
+  {% elif missing == "model" %}
+  <h2 class="title" id="gate-title">Choose a model first</h2>
+  <p class="supporting">This writes with a language model: a service such as Claude or DeepSeek, which needs an API key, or a model on this computer, which needs none.</p>
+  <a class="button filled" href="{{ url_for('console.models_page') }}">Choose a model</a>
+  {% elif missing == "key" %}
+  <h2 class="title" id="gate-title">Add the model's key first</h2>
+  <p class="supporting">The model chosen on the Models page needs its API key.</p>
+  <a class="button filled" href="{{ url_for('console.models_page') }}">Add the key</a>
+  {% elif missing == "embedding" %}
+  <h2 class="title" id="gate-title">Choose an embedding model first</h2>
+  <p class="supporting">Finding papers by meaning needs an embedding model: Gemini with a key, or one on this computer, which needs none.</p>
+  <a class="button filled" href="{{ url_for('console.models_page') }}#embeddings">Choose an embedding model</a>
+  {% endif %}
+</section>
 {% endif %}

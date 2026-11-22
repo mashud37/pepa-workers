@@ -25,9 +25,10 @@ before it runs.
    to them. The papers it drew on are listed beside it, to add to a list or export
    as references. Copy a part or all of the notes, or download them as a Word file.
 5. **Look up citations** on **Library** finds each paper on OpenAlex for free: by the DOI printed
-   in it, in your Zotero library, then by a title search on Crossref. **Explore › Citations**
-   connects Zotero or keeps an export file, shows the most cited papers and how each was found,
-   and offers a paid title search for papers the free sources miss, at a cost shown first.
+   in it, in your Zotero library, then by a title search on Crossref. **Settings › References**
+   connects Zotero or keeps an export file. **Explore › Citations** shows the most cited papers and
+   how each was found, and offers a paid title search for papers the free sources miss, at a cost
+   shown first.
    Notes then build their debates around the most cited papers.
 6. **Ideas › Check for gaps** checks a text against the whole library, a list or a theme, and lists
    the papers it should engage.

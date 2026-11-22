@@ -75,14 +75,15 @@ document.addEventListener("submit", function (event) {
     ticked.clear();
     saveTicks();
   }
-  if (form.hasAttribute("data-batch-action")) {
-    event.preventDefault();
-    loadBatches(new FormData(form));
-    return;
-  }
   if (form.dataset.fetch) {
     event.preventDefault();
     sendForm(form);
+  }
+  if (form.method === "get" && form.closest("[data-swap]")) {
+    event.preventDefault();
+    const address = new URL(form.action);
+    address.search = new URLSearchParams(new FormData(form)).toString();
+    swapTo(address.href, true);
   }
 });
 
@@ -143,8 +144,10 @@ const runDialog = document.getElementById("run-dialog");
 if (runDialog && runDialog.querySelector("[data-estimate-url]")) {
   const form = runDialog.querySelector("form");
   document.querySelector("[data-process-all]").addEventListener("click", function () {
-    setOnly(form, tickedNames(), "ticked");
-    loadEstimate(form);
+    const count = ticked.size;
+    form.querySelector("[data-which-ticked]").textContent = `Ticked (${count.toLocaleString()})`;
+    form.querySelector('input[name="which"][value="ticked"]').disabled = count === 0;
+    chooseItems(form, count ? "ticked" : "all");
   });
   form.querySelector("[data-only-pager]").addEventListener("click", function (event) {
     const button = event.target.closest("[data-only-step]");
@@ -152,12 +155,16 @@ if (runDialog && runDialog.querySelector("[data-estimate-url]")) {
       showOnlyPage(form, Number(form.dataset.onlyPage || 0) + Number(button.dataset.onlyStep));
     }
   });
-  form.querySelector("[data-only-clear]").addEventListener("click", function () {
-    setOnly(form, [], "");
-    loadEstimate(form);
-  });
   form.addEventListener("change", function (event) {
-    if (event.target.name === "step") {
+    if (event.target.name === "which") {
+      chooseItems(form, event.target.value);
+      return;
+    }
+    if (event.target.name === "which_list") {
+      chooseItems(form, "list");
+      return;
+    }
+    if (event.target.name === "step" || event.target.name === "again pepa-sum") {
       loadEstimate(form);
       return;
     }
@@ -270,8 +277,11 @@ document.addEventListener("change", function (event) {
   }
 });
 
-const paperList = document.querySelector("[data-paper-list]");
-if (paperList) {
+function restoreTicks() {
+  const paperList = document.querySelector("[data-paper-list]");
+  if (!paperList) {
+    return;
+  }
   const boxes = paperList.querySelectorAll('input[name="name"]');
   for (const box of boxes) {
     box.checked = ticked.has(box.value);
@@ -282,7 +292,48 @@ if (paperList) {
   showTicked();
 }
 
-function setOnly(form, names, which) {
+restoreTicks();
+
+let newNames = [];
+
+async function listNames(form) {
+  const list = form.querySelector("[data-which-list]").value;
+  const address = form.querySelector("[data-which-url]").dataset.whichUrl;
+  try {
+    const reply = await fetch(`${address}?list=${encodeURIComponent(list)}`);
+    return {list: list, names: (await reply.json()).names};
+  } catch (error) {
+    return {list: list, names: null};
+  }
+}
+
+async function chooseItems(form, which) {
+  const error = form.querySelector("[data-which-error]");
+  const run = form.querySelector(".actions .filled");
+  error.hidden = true;
+  run.disabled = false;
+  form.querySelector(`input[name="which"][value="${which}"]`).checked = true;
+  let names = [];
+  if (which === "ticked") {
+    names = tickedNames();
+  } else if (which === "new") {
+    names = newNames;
+  } else if (which === "list") {
+    const found = await listNames(form);
+    if (!found.names || found.names.length === 0) {
+      error.textContent = found.names ? `No item in the list ${found.list} is in the Library.` : "The console did not answer, so the list could not be read. Try again.";
+      error.hidden = false;
+      run.disabled = true;
+      setOnly(form, []);
+      return;
+    }
+    names = found.names;
+  }
+  setOnly(form, names);
+  loadEstimate(form);
+}
+
+function setOnly(form, names) {
   const holder = form.querySelector("[data-only-names]");
   holder.replaceChildren();
   for (const name of names) {
@@ -293,8 +344,7 @@ function setOnly(form, names, which) {
     holder.append(input);
   }
   form.querySelector("[data-only-line]").hidden = names.length === 0;
-  const papers = names.length === 1 ? `the ${which} item` : `the ${names.length.toLocaleString()} ${which} items`;
-  form.querySelector("[data-only-count]").textContent = `Only ${papers}`;
+  form.querySelector("[data-only-count]").textContent = names.length === 1 ? "See the item" : `See the ${names.length.toLocaleString()} items`;
   form.querySelector(".only-list").open = false;
   showOnlyPage(form, 0);
 }
@@ -404,7 +454,7 @@ function describeEstimate(app, data, options) {
     const text = words.done.charAt(0).toUpperCase() + words.done.slice(1) + ".";
     return {text: text, papers: 0, ask: "", cost: 0, limit: null};
   }
-  const select = options.querySelector("[data-mode]");
+  const select = options.querySelector('select[name="PEPA_MODE"]');
   let mode = select ? select.value : "";
   if (select) {
     select.querySelector('option[value="batch"]').hidden = !("batch" in data.seconds);
@@ -559,6 +609,34 @@ async function copyOneByOne(input, files) {
   window.location.reload();
 }
 
+// ---- Opening the Process dialog on one step ----
+
+if (runDialog && runDialog.dataset.openStep) {
+  const form = runDialog.querySelector("form");
+  for (const box of form.querySelectorAll('input[name="step"]')) {
+    box.checked = !box.disabled && box.value === runDialog.dataset.openStep;
+  }
+  chooseItems(form, "all");
+  runDialog.showModal();
+}
+
+// ---- Library filters ----
+
+document.addEventListener("click", function (event) {
+  const bar = event.target.closest("[data-year-from]");
+  if (bar) {
+    const form = bar.closest("form");
+    form.elements.from.value = bar.dataset.yearFrom;
+    form.elements.to.value = bar.dataset.yearTo;
+    form.requestSubmit();
+  }
+  for (const menu of document.querySelectorAll("details.row-menu[open]")) {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  }
+});
+
 // ---- Dropping PDFs on the Library ----
 
 const PROCESS_KEY = "pepa-process-next";
@@ -607,7 +685,10 @@ if (dropInput) {
   const waiting = takeNamesToProcess();
   if (waiting.length > 0 && runDialog) {
     const form = runDialog.querySelector("form");
-    setOnly(form, waiting, "new");
+    newNames = waiting;
+    form.querySelector("[data-which-new]").hidden = false;
+    form.querySelector("[data-which-new-count]").textContent = `Just added (${waiting.length.toLocaleString()})`;
+    chooseItems(form, "new");
     const summarise = form.querySelector('[data-estimate-step="pepa-sum"]');
     if (summarise && !summarise.disabled) {
       summarise.checked = true;
@@ -650,12 +731,6 @@ if (liveRegion) {
 const pickDialog = document.getElementById("pick");
 if (pickDialog) {
   document.addEventListener("click", handlePickClick);
-}
-
-if (!calm) {
-  for (const count of document.querySelectorAll("[data-count]")) {
-    countUp(count);
-  }
 }
 
 for (const select of document.querySelectorAll("select")) {
@@ -1055,7 +1130,6 @@ function showState(panel, data) {
   }
   if (stepEnded) {
     refreshCounts();
-    loadBatches();
   }
 
   const row = panel.closest("details");
@@ -1167,81 +1241,6 @@ function throwConfetti(anchor) {
   }
 }
 
-async function countUp(element) {
-  const target = Number(element.dataset.count);
-  const suffix = element.dataset.suffix || "";
-  const frames = 24;
-  for (let frame = 1; frame <= frames; frame++) {
-    const progress = 1 - Math.pow(1 - frame / frames, 3);
-    element.textContent = Math.round(target * progress).toLocaleString("en") + suffix;
-    await wait(28);
-  }
-}
-
-// ---- Batches at Anthropic ----
-
-const BATCH_CHECK_MS = 5 * 60 * 1000;
-const BUSY = 409;
-const batchesBox = document.getElementById("batches");
-
-async function loadBatches(body) {
-  if (!batchesBox) {
-    return;
-  }
-  const options = body ? {method: "POST", body: body} : {};
-  try {
-    const response = await fetch(batchesBox.dataset.batchesUrl, options);
-    if (response.status === BUSY) {
-      return;
-    }
-    if (!response.ok) {
-      showBatchesProblem((await response.json()).error);
-      return;
-    }
-    const before = batchesBox.querySelectorAll('[data-batch-state="collected"]').length;
-    batchesBox.innerHTML = await response.text();
-    const after = batchesBox.querySelectorAll('[data-batch-state="collected"]').length;
-    if (after > before) {
-      refreshCounts();
-    }
-  } catch (error) {
-    showBatchesProblem("The console did not answer.");
-  }
-}
-
-function showBatchesProblem(text) {
-  const card = document.createElement("div");
-  card.className = "card batch-card";
-  const words = document.createElement("p");
-  words.className = "supporting";
-  words.textContent = text;
-  const check = document.createElement("button");
-  check.className = "text";
-  check.type = "button";
-  check.dataset.batchCheck = "";
-  check.textContent = "Check now";
-  card.append(words, check);
-  batchesBox.replaceChildren(card);
-}
-
-if (batchesBox) {
-  if (batchesBox.hasAttribute("data-has-batches")) {
-    loadBatches();
-  }
-  setInterval(function () {
-    if (batchesBox.querySelector('[data-batch-state="open"]')) {
-      loadBatches();
-    }
-  }, BATCH_CHECK_MS);
-  batchesBox.addEventListener("click", function (event) {
-    const check = event.target.closest("[data-batch-check]");
-    if (check) {
-      check.textContent = "Checking…";
-      loadBatches();
-    }
-  });
-}
-
 async function refreshCounts() {
   const flow = document.querySelector(".flow");
   if (!flow) {
@@ -1287,6 +1286,88 @@ async function keepRegionFresh(region) {
     region.dataset.refreshed = "yes";
     region.innerHTML = fresh.innerHTML;
     delay = Number(fresh.dataset.live || 0);
+  }
+}
+
+
+// ---- Swapping one part of a page ----
+
+document.addEventListener("click", function (event) {
+  const link = event.target.closest("a[data-swap-link]");
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return;
+  }
+  event.preventDefault();
+  swapTo(link.href, true);
+});
+
+window.addEventListener("popstate", function () {
+  if (document.querySelector("[data-swap]")) {
+    swapTo(window.location.href, false);
+  }
+});
+
+function focusedName() {
+  const active = document.activeElement;
+  if (!active.closest("[data-swap]")) {
+    return null;
+  }
+  if (active.matches(".select-button")) {
+    return active.previousElementSibling.name;
+  }
+  return active.name || "";
+}
+
+function refocus(region, name) {
+  const field = name ? region.querySelector(`[name="${name}"]`) : null;
+  if (field && field.tagName === "SELECT") {
+    field.nextElementSibling.focus();
+  } else if (field) {
+    field.focus();
+  } else {
+    region.querySelector("[data-swap-focus]").focus({preventScroll: true});
+  }
+}
+
+async function swapTo(address, addToHistory) {
+  const regions = Array.from(document.querySelectorAll("[data-swap]"));
+  for (const region of regions) {
+    region.setAttribute("aria-busy", "true");
+  }
+  let page;
+  try {
+    const response = await fetch(address);
+    if (!response.ok) {
+      throw new Error(response.statusText);
+    }
+    page = new DOMParser().parseFromString(await response.text(), "text/html");
+  } catch (error) {
+    window.location.href = address;
+    return;
+  }
+  const freshRegions = regions.map(function (region) { return page.querySelector(`[data-swap="${region.dataset.swap}"]`); });
+  if (freshRegions.includes(null)) {
+    window.location.href = address;
+    return;
+  }
+  const name = focusedName();
+  const newPage = new URL(address, window.location.href).pathname !== window.location.pathname;
+  regions.forEach(function (region, index) {
+    region.replaceWith(freshRegions[index]);
+  });
+  for (const select of document.querySelectorAll("[data-swap] select")) {
+    enhanceSelect(select);
+  }
+  document.title = page.title;
+  if (addToHistory) {
+    history.pushState(null, "", address);
+  }
+  if (newPage) {
+    window.scrollTo(0, 0);
+  }
+  restoreTicks();
+  if (name !== null) {
+    refocus(freshRegions[0], name);
   }
 }
 

@@ -12,8 +12,8 @@
 
 <div class="page-head">
   <div class="heading">
-    <h1 class="document-title">{{ name.title }}</h1>
-    {% if name.authors %}<p class="supporting">{{ name.authors }}</p>{% endif %}
+    <h1 class="document-title">{% if facts and facts.title %}{{ facts.title }}{% else %}{{ name.title }}{% endif %}</h1>
+    <p class="supporting">{% if facts and facts.authors %}{{ facts.authors[:3] | join(", ") }}{% if facts.authors | length > 3 %} et al.{% endif %}{% else %}{{ name.authors }}{% endif %}{% if facts and facts.year %} · {{ facts.year }}{% endif %}{% if facts and facts.venue %} · {{ facts.venue }}{% endif %}</p>
   </div>
   <div class="actions">
     <button type="button" class="tonal" data-open="add-to-list">{{ icon.plus() }}Add to a list</button>

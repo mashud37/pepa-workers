@@ -22,7 +22,7 @@
 <section class="card start" aria-labelledby="start-title">
   <h2 id="start-title">Start here</h2>
   <ol>
-    <li><a href="{{ url_for('console.keys_page') }}">Add an Anthropic API key</a>. Summaries, notes, outlines and sketches need one; preparing PDFs and searching do not.</li>
+    <li><a href="{{ url_for('console.models_page') }}">Choose a model</a>: a service with a key, or one on this computer that needs none. Summaries, notes, outlines and sketches need one; preparing PDFs and searching do not.</li>
     <li>Copy PDFs in with the button above, or <a href="{{ url_for('console.folders_page') }}">link a folder</a> of papers you already have.</li>
     <li>Press <strong>Process items</strong>.</li>
   </ol>
@@ -31,15 +31,14 @@
 {% endif %}
 
 <ol class="flow">
-  <li><a href="#papers"><span class="count" data-count="{{ summary.pdfs }}"{% if summary.pdfs_capped %} data-suffix="+"{% endif %}>{{ "{:,}".format(summary.pdfs) }}{% if summary.pdfs_capped %}+{% endif %}</span><span class="label">PDFs</span></a></li>
-  <li><a href="{{ url_for('console.browse_page', name='pepa-prep', slot='results', **{'in': 'text'}) }}"><span class="count" data-count="{{ summary.prepared }}">{{ "{:,}".format(summary.prepared) }}</span><span class="label">Prepared</span></a></li>
-  <li><a href="{{ url_for('console.browse_page', name='pepa-sum', slot='results', q='sum_') }}"><span class="count" data-count="{{ summary.summarised }}">{{ "{:,}".format(summary.summarised) }}</span><span class="label">Summarised</span></a></li>
+  <li><a href="#papers"><span class="count">{{ "{:,}".format(summary.pdfs) }}{% if summary.pdfs_capped %}+{% endif %}</span><span class="label">PDFs</span></a></li>
+  <li><a href="{{ url_for('console.browse_page', name='pepa-prep', slot='results', **{'in': 'text'}) }}"><span class="count">{{ "{:,}".format(summary.prepared) }}</span><span class="label">Prepared</span></a></li>
+  <li><a href="{{ url_for('console.browse_page', name='pepa-sum', slot='results', q='sum_') }}"><span class="count">{{ "{:,}".format(summary.summarised) }}</span><span class="label">Summarised</span></a></li>
   <li><a href="{{ url_for('explore.explore_page') }}"><span class="count">{{ summary.search_index or "None" }}</span><span class="label">Search index</span></a></li>
   <li><a href="{{ url_for('console.app_page', name='pepa-review') }}"><span class="count">{{ summary.review_index or "None" }}</span><span class="label">Review index</span></a></li>
-  <li><a href="{{ url_for('explore.citations_page') }}"><span class="count" data-count="{{ cited.found | length }}">{{ "{:,}".format(cited.found | length) }}</span><span class="label">Citations</span></a></li>
+  <li><a href="{{ url_for('explore.citations_page') }}"><span class="count">{{ "{:,}".format(cited.found | length) }}</span><span class="label">Citations</span></a></li>
 </ol>
 
-<section class="batches" id="batches" aria-label="Batches at Anthropic" data-batches-url="{{ url_for('console.library_batches') }}"{% if has_batches %} data-has-batches{% endif %}></section>
 
 <div class="drop-hint" aria-hidden="true"><span>Drop PDFs to add and process them</span></div>
 
@@ -48,22 +47,47 @@
 </dialog>
 <button type="button" class="run-pill" data-run-show hidden><span class="dot" data-pill-dot></span><span data-pill-text>Library run</span></button>
 
-<h2 class="section-title" id="papers">Items</h2>
-<p class="supporting section-note">Tick items to process only those, to skip them in a stage, or to remove their PDF copies.</p>
-<label class="drop-zone" for="copy-pdfs">{{ icon.copy_in() }}<span>Drop PDFs here, or anywhere on this page, to add them and process just those. Or click to choose them.</span></label>
-<form class="filter" id="paper-filter" method="get" action="{{ url_for('console.library') }}#papers" role="search">
+<div data-swap="items">
+<h2 class="section-title" id="papers" tabindex="-1" data-swap-focus>Items</h2>
+{% if listing.total %}
+<p class="supporting section-note">Tick items to process only those, to skip them in a stage, or to add them to a list.</p>
+<form class="filter-bar" id="paper-filter" method="get" action="{{ url_for('console.library') }}#papers" role="search">
   <label class="field grow">
-    <span>Find by name</span>
-    <input type="search" name="q" value="{{ wanted }}" placeholder="Part of a file name">
+    <span>Find</span>
+    <input type="search" name="q" value="{{ filters.q }}" placeholder="Title, author or file name">
   </label>
+  {% set menus = [("status", "Status", "Any status"), ("length", "Length", "Any length"), ("list", "List", "Any list"), ("venue", "Venue", "Any venue")] %}
+  {% for name, label, anything in menus if listing.menus[name] %}
+  <label class="field">
+    <span>{{ label }}</span>
+    <select name="{{ name }}" data-submit-on-change{% if name == "length" %} title="Books have over {{ book_pages }} pages"{% endif %}>
+      <option value="">{{ anything }}</option>
+      {% for choice in listing.menus[name] %}<option value="{{ choice.value }}"{% if choice.value == filters[name] %} selected{% endif %}>{{ choice.words }} ({{ "{:,}".format(choice.count) }})</option>{% endfor %}
+    </select>
+  </label>
+  {% endfor %}
+  {% if listing.menus.years %}
+  <fieldset class="field years">
+    <legend>Year</legend>
+    <div class="year-bars" aria-hidden="true">{% for bar in listing.menus.years %}<button type="button" tabindex="-1" class="year-bar{% if (filters['from'] and bar.to < filters['from']|int) or (filters['to'] and bar.from > filters['to']|int) %} outside{% endif %}" style="--height: {{ bar.height }}%" title="{{ bar.from }}{% if bar.to != bar.from %} to {{ bar.to }}{% endif %}: {{ bar.count }}" data-year-from="{{ bar.from }}" data-year-to="{{ bar.to }}"></button>{% endfor %}</div>
+    <span class="year-range">
+      <input type="number" name="from" value="{{ filters['from'] }}" placeholder="{{ listing.menus.years[0].from }}" aria-label="From year" inputmode="numeric">
+      <span>to</span>
+      <input type="number" name="to" value="{{ filters['to'] }}" placeholder="{{ listing.menus.years[-1].to }}" aria-label="To year" inputmode="numeric">
+    </span>
+  </fieldset>
+  {% endif %}
   <input type="hidden" name="sort" value="{{ sort }}">
   <button class="tonal">Show</button>
+  {% if filter_words %}<a class="button text" href="{{ url_for('console.library', sort=sort) }}#papers" data-swap-link>Clear filters</a>{% endif %}
+  {% if lists %}<a class="button text" href="{{ url_for('explore.lists_page') }}">Lists</a>{% endif %}
 </form>
 
 <div class="list-head">
   <p class="meta result-count" role="status">{{ "{:,}".format(listing.shown) }} of {{ "{:,}".format(listing.total) }} items{% if listing.counting %} · counting pages for {{ "{:,}".format(listing.counting) }}, the length filter leaves them out until then{% endif %}</p>
-  <button type="button" class="text reserve" data-tick-matching data-total="{{ listing.shown }}" data-url="{{ url_for('console.library_names', q=wanted, length=length) }}" hidden>Tick all {{ "{:,}".format(listing.shown) }} that match</button>
+  <button type="button" class="text reserve" data-tick-matching data-total="{{ listing.shown }}" data-url="{{ url_for('console.library_names', **query) }}" hidden>Tick all {{ "{:,}".format(listing.shown) }} that match</button>
 </div>
+{% endif %}
 
 {% if listing.rows %}
 <form method="post" action="{{ url_for('console.papers_set_aside') }}" data-paper-list data-collect-ticked>
@@ -85,28 +109,31 @@
       <thead>
         <tr>
           <th class="tick"><input type="checkbox" data-select-all aria-label="Tick all shown"></th>
-          {% for column, label in [("name", "Name"), ("pages", "Pages"), ("prepared", "Prepared"), ("summarised", "Summarised")] %}
+          {% for column, label in [("title", "Title"), ("authors", "Authors"), ("year", "Year"), ("venue", "Venue"), ("lists", "Lists"), ("pages", "Pages"), ("prepared", "Prepared"), ("summarised", "Summarised")] %}
+          {% if column in ("venue", "lists") %}
+          <th>{{ label }}</th>
+          {% else %}
           {% set ascending = sort == column %}
           {% set descending = sort == "-" + column %}
-          <th class="{% if column == 'pages' %}num{% endif %}{% if column == 'name' %} name-head{% endif %}" aria-sort="{% if ascending %}ascending{% elif descending %}descending{% else %}none{% endif %}"><span class="head-cell">{% if column == "pages" %}
-            <select class="column-filter" name="length" form="paper-filter" aria-label="Show items of this length" title="Books have over {{ book_pages }} pages, as pepa-prep counts them" data-submit-on-change>
-              {% for value, words in lengths.items() %}<option value="{{ value }}"{% if value == length %} selected{% endif %}>{{ words }}</option>{% endfor %}
-            </select>{% endif %}<a class="sort-link" href="{{ url_for('console.library', q=wanted, length=length, sort=('-' + column) if ascending else column) }}#papers">{{ label }}<span class="sort-arrow" aria-hidden="true">{% if ascending %}↑{% elif descending %}↓{% endif %}</span></a></span></th>
+          <th{% if column == 'title' %} class="title-head"{% endif %} aria-sort="{% if ascending %}ascending{% elif descending %}descending{% else %}none{% endif %}"><span class="head-cell"><a class="sort-link" data-swap-link href="{{ url_for('console.library', sort=('-' + column) if ascending else column, **query) }}#papers">{{ label }}<span class="sort-arrow" aria-hidden="true">{% if ascending %}↑{% elif descending %}↓{% endif %}</span></a></span></th>
+          {% endif %}
           {% endfor %}
-          <th>Citations</th>
-          <th><span class="visually-hidden">Chapters</span></th>
+          <th><span class="visually-hidden">More</span></th>
         </tr>
       </thead>
       <tbody>
         {% for row in listing.rows %}
         <tr>
           <td class="tick"><input type="checkbox" name="name" value="{{ row.name }}" aria-label="Select {{ row.name }}"></td>
-          <td class="paper-name" title="{{ row.name }}">{% if row.prepared %}<a href="{{ url_for('explore.paper_page', stem=row.stem) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td>
-          <td class="num">{% if row.pages is none %}…{% else %}{{ "{:,}".format(row.pages) }}{% endif %}</td>
-          <td{% if row.skip_prep %} class="skipped"{% endif %}>{% if row.skip_prep %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared > 1 %}{{ row.prepared }} chapters{% elif row.prepared == 1 %}One file{% else %}Not yet{% endif %}</td>
-          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}Done{% elif row.in_batch %}In a batch{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}Not yet{% endif %}</td>
-          <td{% if row.skip_cite %} class="skipped"{% endif %}>{% if row.skip_cite %}<span class="chip">Skipped</span> {% endif %}{% if row.stem in cited.found %}Found{% elif row.stem in cited.missing %}Not found{% else %}Not yet{% endif %}</td>
-          <td class="row-action">{% if row.removed %}<span class="chip">PDF removed</span>{% else %}<a class="button text" href="{{ url_for('console.chapters_page', file=row.relative) }}">{% if row.marked %}Chapters marked{% else %}Mark chapters{% endif %}</a>{% endif %}</td>
+          <td class="paper-name" title="{{ row.name }}">{% if row.prepared %}<a href="{{ url_for('explore.paper_page', stem=row.stem) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</td>
+          <td class="paper-authors">{{ row.authors }}</td>
+          <td>{% if row.year %}{{ row.year }}{% else %}<span class="none" aria-label="Not known">–</span>{% endif %}</td>
+          <td class="paper-venue{% if row.skip_cite %} skipped{% endif %}">{% if row.skip_cite %}<span class="chip">Skipped</span> {% endif %}{% if row.venue %}{{ row.venue }}{% elif row.cite == "missing" %}<span class="muted">Not found</span>{% else %}<span class="none" aria-label="Not looked up">–</span>{% endif %}</td>
+          <td class="paper-lists">{% if row.lists %}{{ row.lists | join(", ") }}{% else %}<span class="none" aria-label="In no list">–</span>{% endif %}</td>
+          <td>{% if row.pages is none %}…{% else %}{{ "{:,}".format(row.pages) }}{% endif %}</td>
+          <td{% if row.skip_prep %} class="skipped"{% endif %}>{% if row.skip_prep %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared > 1 %}{{ row.prepared }} chapters{% elif row.prepared == 1 %}<span class="done" aria-label="Done">✓</span>{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
+          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.in_batch %}In a batch{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
+          <td class="row-action">{% if row.removed %}<span class="chip">PDF removed</span>{% elif row.book or row.marked or row.prepared > 1 %}<a class="button text" href="{{ url_for('console.chapters_page', file=row.relative) }}">{% if row.marked %}Chapters marked{% else %}Mark chapters{% endif %}</a>{% else %}<details class="row-menu"><summary class="icon-button" aria-label="More for {{ row.title }}">{{ icon.more() }}</summary><div class="menu-card"><a href="{{ url_for('console.chapters_page', file=row.relative) }}">Mark chapters</a></div></details>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -122,22 +149,40 @@
 {% endif %}
 {% if listing.pages > 1 %}
 <nav class="pager" aria-label="Pages of items">
-  {% if listing.page > 1 %}<a class="button text" href="{{ url_for('console.library', q=wanted, length=length, sort=sort, page=listing.page - 1) }}#papers">{{ icon.back() }}Previous</a>{% endif %}
+  {% if listing.page > 1 %}<a class="button text" href="{{ url_for('console.library', sort=sort, page=listing.page - 1, **query) }}#papers" data-swap-link>{{ icon.back() }}Previous</a>{% endif %}
   <span class="meta">Page {{ listing.page }} of {{ listing.pages }}</span>
-  {% if listing.page < listing.pages %}<a class="button text" href="{{ url_for('console.library', q=wanted, length=length, sort=sort, page=listing.page + 1) }}#papers">Next</a>{% endif %}
+  {% if listing.page < listing.pages %}<a class="button text" href="{{ url_for('console.library', sort=sort, page=listing.page + 1, **query) }}#papers" data-swap-link>Next</a>{% endif %}
 </nav>
 {% endif %}
-{% else %}
+{% elif listing.total %}
 <div class="empty">
-  <h2>{% if listing.total %}Nothing matches{% else %}No PDFs yet{% endif %}</h2>
+  <h2>Nothing matches</h2>
+  <p class="supporting">Filters set: {{ filter_words | join(" · ") }}.</p>
+  <a class="button tonal" href="{{ url_for('console.library', sort=sort) }}#papers" data-swap-link>Clear filters</a>
 </div>
+{% else %}
+<label class="drop-zone" for="copy-pdfs">{{ icon.copy_in() }}<span>No PDFs yet. Drop PDFs here, or anywhere on this page, to add them, or click to choose them.</span></label>
 {% endif %}
+</div>
 
-<dialog id="run-dialog" class="dialog process-dialog" aria-labelledby="run-title">
+<dialog id="run-dialog" class="dialog process-dialog" aria-labelledby="run-title"{% if open_step %} data-open-step="{{ open_step }}"{% endif %}>
   <form method="post" action="{{ url_for('console.library_run') }}" data-fetch="run" data-slot="pipeline-run" data-estimate-url="{{ url_for('console.library_estimate') }}">
     <input type="hidden" name="token" value="{{ token }}">
     <h2 id="run-title">Process items</h2>
     <p class="supporting">Ticked steps run in order and skip items already done.</p>
+    <fieldset class="which-items" data-which-url="{{ url_for('console.library_names') }}">
+      <legend>Which items</legend>
+      <label class="choice-chip"><input type="radio" name="which" value="all" checked>All {{ "{:,}".format(listing.total) }}</label>
+      <label class="choice-chip"><input type="radio" name="which" value="ticked" disabled><span data-which-ticked>Ticked (0)</span></label>
+      <label class="choice-chip" data-which-new hidden><input type="radio" name="which" value="new"><span data-which-new-count>Just added</span></label>
+      {% if lists %}
+      <label class="choice-chip"><input type="radio" name="which" value="list">A list</label>
+      <select name="which_list" aria-label="Which list" data-which-list>
+        {% for entry in lists %}<option value="{{ entry.name }}">{{ entry.name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+    </fieldset>
+    <p class="field-error" data-which-error role="alert" hidden></p>
     <div class="only-line" data-only-line hidden>
       <details class="only-list">
         <summary data-only-count></summary>
@@ -148,24 +193,20 @@
           <button type="button" class="text" data-only-step="1">Next</button>
         </div>
       </details>
-      <button type="button" class="text" data-only-clear>All items instead</button>
     </div>
     <div data-only-names></div>
     <div class="checklist">
       {% for step in steps %}
-      <label class="check"><input type="checkbox" name="step" value="{{ step.app }} {{ step.command }}"{% if step.missing %} disabled{% elif step.ticked %} checked{% endif %}{% if step.estimated %} data-estimate-step="{{ step.app }}"{% endif %}><span class="grow">{{ step.label }}{% if step.missing == "keys" %}<a class="check-note" href="{{ url_for('console.keys_page') }}">Add a key in Settings first.</a>{% elif step.missing == "models" %}<a class="check-note" href="{{ url_for('console.models_page') }}">Choose an embedding model in Settings first.</a>{% endif %}</span>{% if step.needs %}<span class="chip">API costs</span>{% endif %}</label>
+      <label class="check"><input type="checkbox" name="step" value="{{ step.app }} {{ step.command }}"{% if step.missing %} disabled{% elif step.ticked %} checked{% endif %}{% if step.estimated %} data-estimate-step="{{ step.app }}"{% endif %}><span class="grow">{{ step.label }}{% if step.missing %}<a class="check-note" href="{{ url_for('console.models_page') }}">{{ missing_notes[step.missing] }}</a>{% endif %}</span>{% if step.needs %}<span class="chip">API costs</span>{% endif %}</label>
       {% if not step.missing and step.settings %}
       <div class="step-options"{% if step.estimated %} data-step-options="{{ step.app }}" hidden{% endif %}>
-        {% for field in step.settings if field.main %}
-        {% with field = field %}{% include "_setting.html" %}{% endwith %}
-        {% endfor %}
         {% if step.estimated %}
         <p class="supporting" data-estimate-line role="status">Working out the cost…</p>
         <input type="hidden" name="limit {{ step.app }}" data-limit>
         {% endif %}
         <details class="step-settings">
           <summary>Settings</summary>
-          {% for field in step.settings if not field.main %}
+          {% for field in step.settings %}
           {% with field = field %}{% include "_setting.html" %}{% endwith %}
           {% endfor %}
         </details>

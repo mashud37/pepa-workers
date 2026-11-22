@@ -85,6 +85,16 @@ def use_server_key(app_name, name, value):
     save_store(store)
 
 
+def use_everywhere(name, variable, value):
+    """Store a key under a name and give it to every app that reads its variable, replacing what each had."""
+    store = load_store()
+    store["keys"][name] = {"variable": variable, "value": value}
+    for app in APPS:
+        if variable in app.keys:
+            store["assign"].setdefault(app.name, {})[variable] = name
+    save_store(store)
+
+
 def delete_key(name):
     """Remove a key and every assignment that pointed at it."""
     store = load_store()
@@ -165,7 +175,6 @@ def page_view():
         apps.append({"name": app.name, "rows": rows})
 
     return {
-        "file": str(SETTINGS["keys_file"]),
         "stored": stored_keys,
         "apps": apps,
         "variables": key_variables(),

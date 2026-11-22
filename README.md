@@ -21,7 +21,7 @@ workers/
   pepa-console/  the console that drives all of the above
 workers.yaml     which apps the package ships and what each leaves out
 bundle/          exports each app's committed files and writes the packaging files around them
-cli/             the family's own commands: build, gate, smoke test, documentation pages
+cli/             the family's own commands: build, gate, smoke test, user trial, documentation pages
 docs/            the logo, and the documentation site
 manage.py        entrypoint: no arguments opens the menu
 NEWS.md          what changed in each version

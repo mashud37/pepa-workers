@@ -7,12 +7,12 @@ computer in Ollama, LM Studio or vLLM.
 
 ## Choosing a model
 
-1. On **Models**, choose where a worker's model runs: **Claude**, **Another service**, **This
-   computer** or **Your own cloud**.
-2. For Claude, pick the model from the list.
+1. On **Models**, choose where every worker's model runs: **Claude**, **Another service**, **This
+   computer** or **Your own cloud**. **Choose per worker** gives one worker a different model.
+2. For Claude, paste its API key.
 3. Otherwise, pick the server's address with **Choose** or type it, then **Show models** lists the
    models that server offers.
-4. For a hosted service, add its key on **Keys** as `PEPA_LLM_API_KEY`. A server on this computer
+4. For a hosted service, paste its key in the field below the model. A server on this computer
    needs no key.
 
 pepa-review and pepa-plan use two models: one for the many short steps, such as labelling every
@@ -52,7 +52,7 @@ context length, so start it with `OLLAMA_CONTEXT_LENGTH` set to the same number.
 pepa-review's index and pepa-draft's style matching compare texts by their embeddings, a list of
 numbers for each text. Both use Gemini unless the Models page names another provider. DeepSeek and
 Kimi offer no embeddings; Qwen does (`text-embedding-v4`), and Ollama runs one on this computer
-(`ollama pull bge-m3`). A hosted provider's key goes on **Keys** as `PEPA_EMBED_API_KEY`.
+(`ollama pull bge-m3`). A hosted provider's key goes in the **Embeddings** card on **Models**.
 
 The index records the model that built it and refuses any other. After a change, rebuild it: run
 pepa-review's index command with **Rebuild from scratch** ticked.
