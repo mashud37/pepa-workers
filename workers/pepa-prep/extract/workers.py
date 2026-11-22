@@ -10,6 +10,7 @@ from .text import (
     doc_lines,
     doc_stats,
     drop_keys,
+    margin_elements,
     render,
     segment,
     strip_references,
@@ -53,6 +54,9 @@ def write_whole(stem: str, out_dir: Path, source: dict) -> None:
         start, end = run["first"] - 1, run["last"]
         elements = segment(source["pages"][start:end], source["stats"], source["keys"], source["tables"][start:end])
         parts.append(complete.run_heading(run) + render(elements))
+    margins = margin_elements(source["pages"], source["stats"], source["keys"])
+    if margins:
+        parts.append(complete.MARGINS_HEADING + render(margins))
     complete.write_complete(stem, out_dir, parts)
 
 

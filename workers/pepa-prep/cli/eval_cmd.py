@@ -3,6 +3,7 @@ from pathlib import Path
 
 from evaluate import chapters, harness
 from evaluate import refine as refine_eval
+from extract import pdf
 from extract.validate import book_groups
 from refine import engine
 
@@ -25,7 +26,7 @@ def _gather(cfg: dict, input_dir: str | None) -> dict:
         src = Path(input_dir)
         if not src.is_dir():
             raise SystemExit(f"Input folder not found: {src}")
-        pdfs = sorted(src.glob("*.pdf"))
+        pdfs = pdf.pdfs_in(src, False)
         if not pdfs:
             raise SystemExit(f"No PDFs found in {src}")
         return {"items": [(p, None) for p in pdfs], "source": f"{src.resolve()} (all pages)"}
@@ -85,7 +86,7 @@ def _gather_books(cfg: dict, input_dir: str | None) -> dict:
         src = Path(input_dir)
         if not src.is_dir():
             raise SystemExit(f"Input folder not found: {src}")
-        pdfs = sorted(src.glob("*.pdf"))
+        pdfs = pdf.pdfs_in(src, False)
         if not pdfs:
             raise SystemExit(f"No PDFs found in {src}")
         return {"items": pdfs, "source": str(src.resolve())}

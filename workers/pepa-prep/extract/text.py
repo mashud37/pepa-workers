@@ -40,6 +40,11 @@ _HYPHENATED_RE = re.compile(r"[^\W\d_]{2,}-[^\W\d_]{2,}")
 _HYPHEN_TAIL_RE = re.compile(r"([^\W\d_]{2,})-$")
 _LEAD_WORD_RE = re.compile(r"^([^\W\d_]{2,})")
 _LIST_KINDS = ("bullet", "number")
+SIZE_STEP = 0.5
+MARGIN_LINES = {
+    "above": 2,
+    "below": 6,
+}
 
 
 def normalise(text: str) -> str:
@@ -305,11 +310,64 @@ def _elements(segments: list, vocab: set) -> list:
     return out
 
 
-def _page_elements(page: list, stats: dict, drop: set, tables: list) -> list:
-    """Segment one page, emitting each table once however many blocks it straddles."""
-    raw: list = []
+def margin_blocks(page: list, stats: dict, drop: set) -> set:
+    """The indexes of a page's blocks set smaller than the body text and standing a line or more above or below it.
+
+    That is page-margin text: a licence line, a journal footer, a download stamp. Small type closer to
+    the body continues it, and more lines than MARGIN_LINES allows on one side is content set small,
+    such as references; both stay in the text.
+    """
+    body = stats["body"]
+    tops = []
+    bottoms = []
     for block in page:
-        raw.extend(_segment_block(block, stats, drop, tables))
+        for ln in block:
+            t = ln["text"].strip()
+            key = hdr_key(t)
+            if not t or _PAGE_NUM_RE.match(t) or (key and key in drop):
+                continue
+            if abs(ln["size"] - body) <= SIZE_STEP:
+                tops.append(ln["y0"])
+                bottoms.append(ln["y1"])
+    if not tops:
+        return set()
+    sides = {"above": [], "below": []}
+    line_counts = {"above": 0, "below": 0}
+    for index, block in enumerate(page):
+        lines = [ln for ln in block if ln["text"].strip() and not _PAGE_NUM_RE.match(ln["text"].strip())]
+        if not lines or max(ln["size"] for ln in lines) >= body - SIZE_STEP:
+            continue
+        if min(ln["y0"] for ln in lines) >= max(bottoms) + stats["lh"]:
+            side = "below"
+        elif max(ln["y1"] for ln in lines) <= min(tops) - stats["lh"]:
+            side = "above"
+        else:
+            continue
+        sides[side].append(index)
+        line_counts[side] += len(lines)
+    found = set()
+    for side, indexes in sides.items():
+        if line_counts[side] <= MARGIN_LINES[side]:
+            found.update(indexes)
+    return found
+
+
+def margin_elements(pages: list, stats: dict, drop: set) -> list:
+    """The page-margin text of every page as paragraphs, which the complete file keeps at its end."""
+    elements: list = []
+    for page in pages:
+        for index in sorted(margin_blocks(page, stats, drop)):
+            elements.extend(_segment_block(page[index], stats, drop, []))
+    return elements
+
+
+def _page_elements(page: list, stats: dict, drop: set, tables: list) -> list:
+    """Segment one page without its margin text, emitting each table once however many blocks it straddles."""
+    margins = margin_blocks(page, stats, drop)
+    raw: list = []
+    for index, block in enumerate(page):
+        if index not in margins:
+            raw.extend(_segment_block(block, stats, drop, tables))
     out: list = []
     seen: set = set()
     for element in raw:

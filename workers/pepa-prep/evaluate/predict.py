@@ -9,6 +9,7 @@ from extract.text import (
     _is_heading,
     _is_text_heading,
     _item_starts,
+    margin_blocks,
     norm,
 )
 
@@ -64,12 +65,30 @@ def _block_labels(block: dict, body: float, heads: list) -> list:
     return labels
 
 
+def _margin_lines(stream: dict) -> set:
+    """Mirror extract.text.margin_blocks: the stream positions of lines in each page's margin blocks."""
+    pages: dict = {}
+    for position, rec in enumerate(stream["lines"]):
+        blocks = pages.setdefault(rec["page"], {})
+        blocks.setdefault(rec["bid"], []).append(position)
+    margins: set = set()
+    for blocks in pages.values():
+        positions = list(blocks.values())
+        page = []
+        for block in positions:
+            page.append([_line_dict(stream["lines"][position]) for position in block])
+        for index in margin_blocks(page, stream["meta"], set()):
+            margins.update(positions[index])
+    return margins
+
+
 def _geometry(stream: dict) -> list:
     body, heads = stream["meta"]["body"], stream["meta"]["heads"]
     labels: list = []
     for block in _blocks(stream):
         labels.extend(_block_labels(block, body, heads))
-    return labels
+    margins = _margin_lines(stream)
+    return [DROP if position in margins else label for position, label in enumerate(labels)]
 
 
 def _ocr(stream: dict) -> list:
@@ -92,7 +111,7 @@ def _elements(labels: list, texts: list) -> list:
         if lab in (HEAD, PARA, LIST):
             els.append({"kind": "head" if lab == HEAD else "para",
                         "text": texts[i], "start": i})
-        elif els:
+        elif lab != DROP and els:
             els[-1]["text"] = norm(_concat(els[-1]["text"], texts[i]))
     return els
 

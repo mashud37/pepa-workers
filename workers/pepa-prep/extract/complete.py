@@ -6,6 +6,7 @@ from pathlib import Path
 from . import marks
 
 FOLDER = "complete"
+MARGINS_HEADING = "> Page margins: lines set small above or below the text of a page\n\n"
 # The kinds a user can give a left-out page, in the words the complete file uses.
 KIND_WORDS = {
     "front": "front matter",

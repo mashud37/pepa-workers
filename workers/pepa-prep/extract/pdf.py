@@ -24,6 +24,19 @@ RULE_DOWN_SHARE = 0.02
 
 # ---- Documents ----
 
+def pdfs_in(folder, deep):
+    """Every PDF in a folder, and in its sub-folders when deep, whatever the case of its .pdf ending."""
+    if deep:
+        found = folder.rglob("*")
+    else:
+        found = folder.glob("*")
+    pdfs = []
+    for path in found:
+        if path.is_file() and path.suffix.lower() == ".pdf":
+            pdfs.append(path)
+    return sorted(pdfs)
+
+
 def open_pdf(path):
     with LOCK:
         return pdfium.PdfDocument(str(path))

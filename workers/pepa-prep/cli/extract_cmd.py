@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from extract import categorise, marks, workers
+from extract import categorise, marks, pdf, workers
 
 from . import items, ui
 
@@ -34,10 +34,7 @@ def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
     if not src.is_dir():
         raise SystemExit(f"Input folder not found: {src}")
 
-    if cfg["scan_subfolders"]:
-        pdfs = sorted(src.rglob("*.pdf"))
-    else:
-        pdfs = sorted(src.glob("*.pdf"))
+    pdfs = pdf.pdfs_in(src, cfg["scan_subfolders"])
     excluded = marks.excluded_names()
     pdfs = [p for p in pdfs if p.name not in excluded]
     only = marks.only_names()

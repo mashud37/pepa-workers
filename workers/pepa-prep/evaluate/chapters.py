@@ -93,7 +93,7 @@ def marked_books() -> list:
 
 def find_pdf(input_folder: Path, stem: str):
     """The PDF named after `stem` in the input folder or any folder inside it, or None."""
-    for path in input_folder.rglob("*.pdf"):
+    for path in pdf.pdfs_in(input_folder, True):
         if path.stem == stem:
             return path
     return None
