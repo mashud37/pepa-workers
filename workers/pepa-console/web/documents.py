@@ -41,8 +41,8 @@ KIND_BY_SUFFIX = {
 
 # Every document one paper can have, where it sits, and the file name built from the paper's stem.
 PAPER_DOCUMENTS = [
-    {"label": "Brief", "app": "pepa-sum", "slot": "results", "pattern": "sum_{stem}.md"},
-    {"label": "Rundown", "app": "pepa-sum", "slot": "results", "pattern": "para_{stem}.md"},
+    {"label": "Summary", "app": "pepa-sum", "slot": "results", "pattern": "sum_{stem}.md"},
+    {"label": "Paragraph by paragraph", "app": "pepa-sum", "slot": "results", "pattern": "para_{stem}.md"},
     {"label": "Quotes", "app": "pepa-sum", "slot": "results", "pattern": "quote_{stem}.md"},
     {"label": "Full text", "app": "pepa-prep", "slot": "results", "pattern": "text/text_{stem}.md"},
     {"label": "PDF", "app": "pepa-prep", "slot": "sources", "pattern": "{stem}.pdf"},

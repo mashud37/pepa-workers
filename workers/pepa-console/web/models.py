@@ -46,9 +46,9 @@ ROUTES = {
 
 # Prices are list prices in US dollars per million tokens, input then output.
 CLAUDE_MODELS = [
-    {"value": "claude-haiku-4-5-20251001", "label": "Claude Haiku 4.5", "detail": "Fastest and cheapest · $1 in, $5 out"},
-    {"value": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "detail": "Better writing · $2 in, $10 out"},
-    {"value": "claude-opus-5-5", "label": "Claude Opus 5.5", "detail": "Strongest · $4 in, $20 out"},
+    {"value": "claude-haiku-4-5-20251001", "label": "Claude Haiku 4.5", "detail": "Fastest and cheapest · $1 per million words read in, $5 written, roughly"},
+    {"value": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "detail": "Better writing · $2 per million words read in, $10 written, roughly"},
+    {"value": "claude-opus-5-5", "label": "Claude Opus 5.5", "detail": "Strongest · $4 per million words read in, $20 written, roughly"},
 ]
 
 # Each app's one or two model slots: what the slot does, the app's own Claude default, and the
@@ -58,7 +58,7 @@ GENERATION = {
         "backend": "PEPA_BACKEND",
         "base_url": "PEPA_LLM_BASE_URL",
         "slots": [
-            {"setting": "model", "label": "Model", "help": "Writes every brief and rundown.", "default": "claude-haiku-4-5-20251001", "anthropic": "PEPA_ANTHROPIC_MODEL", "openai-compatible": "PEPA_LLM_MODEL"},
+            {"setting": "model", "label": "Model", "help": "Writes each paper's summary.", "default": "claude-haiku-4-5-20251001", "anthropic": "PEPA_ANTHROPIC_MODEL", "openai-compatible": "PEPA_LLM_MODEL"},
         ],
     },
     "pepa-review": {
@@ -73,8 +73,8 @@ GENERATION = {
         "backend": "PEPAPLAN_BACKEND",
         "base_url": "PEPAPLAN_LLM_BASE_URL",
         "slots": [
-            {"setting": "model", "label": "Model for the many short steps", "help": "Labels the moves in every paragraph.", "default": "claude-haiku-4-5-20251001", "anthropic": "PEPAPLAN_ANTHROPIC_MODEL", "openai-compatible": "PEPAPLAN_LLM_MODEL"},
-            {"setting": "quality_model", "label": "Model for the writing", "help": "Writes the skeletons and the outline.", "default": "claude-sonnet-5-5", "anthropic": "PEPAPLAN_REVIEW_MODEL", "openai-compatible": "PEPAPLAN_LLM_QUALITY_MODEL"},
+            {"setting": "model", "label": "Model for the many short steps", "help": "Notes what each paragraph does.", "default": "claude-haiku-4-5-20251001", "anthropic": "PEPAPLAN_ANTHROPIC_MODEL", "openai-compatible": "PEPAPLAN_LLM_MODEL"},
+            {"setting": "quality_model", "label": "Model for the writing", "help": "Writes the structures and the outline.", "default": "claude-sonnet-5-5", "anthropic": "PEPAPLAN_REVIEW_MODEL", "openai-compatible": "PEPAPLAN_LLM_QUALITY_MODEL"},
         ],
     },
     "pepa-draft": {
@@ -138,6 +138,8 @@ KEY_NAMES = {
     "PEPA_EMBED_API_KEY": "openai-embeddings",
 }
 EVERY_WORKER = "all"
+# A run form's model fields are named with this prefix and the slot's setting, such as run_model|model.
+RUN_FIELD_PREFIX = "run_model|"
 WORKER_LABELS = {
     "pepa-sum": "Summaries",
     "pepa-review": "Notes, gap checks and the map",
@@ -235,7 +237,7 @@ def save_choices(form):
         what = WORKER_LABELS.get(app_name, "Every worker")
         route = form.get(f"{app_name}|route", "").strip()
         if route and route not in ROUTES:
-            raise ValueError(f"{what}: there is no route called {route}.")
+            raise ValueError(f"{what}: there is no provider called {route}.")
         field_kind = "claude" if route == "claude" else "server"
         chosen = dict(BLANK_GENERATION)
         chosen["route"] = route
@@ -318,6 +320,61 @@ def list_models(app_name, route, base_url, typed_key):
     if route == "openai":
         names = [name for name in names if writes_text(name)]
     return sorted(name for name in names if name)
+
+
+# ---- One run's own model ----
+
+def run_route(app_name):
+    """The provider an app writes with: its own choice, else the one for every worker, else Claude."""
+    return chosen_for(app_name, load_store())["route"] or "claude"
+
+
+def run_model_fields(app_name, asked):
+    """The model settings a run form shows for this app, one per slot, each set to what was asked for or else the Models page's choice."""
+    chosen = chosen_for(app_name, load_store())
+    route = run_route(app_name)
+    offered = {}
+    if route == "claude":
+        for model in CLAUDE_MODELS:
+            offered[model["value"]] = f"{model['label']} · {model['detail']}"
+    else:
+        try:
+            for model_name in list_models(app_name, route, chosen["base_url"], ""):
+                offered[model_name] = model_name
+        except ValueError:
+            offered = {}
+    fields = []
+    for slot in GENERATION[app_name]["slots"]:
+        saved = chosen[slot["setting"]] or chosen["model"]
+        if route == "claude" and not chosen[slot["setting"]]:
+            saved = slot["default"]
+        name = RUN_FIELD_PREFIX + slot["setting"]
+        choices = dict(offered)
+        if saved not in choices:
+            choices[saved] = saved
+        fields.append({
+            "variable": name,
+            "label": slot["label"],
+            "choices": choices,
+            "default": saved,
+            "value": asked.get(name, ""),
+        })
+    return fields
+
+
+def run_model_environment(app_name, asked):
+    """The variables that give one run the models its form asked for; empty when it asked for none it can use."""
+    route = run_route(app_name)
+    backend = ROUTES[route]["backend"]
+    claude_models = [model["value"] for model in CLAUDE_MODELS]
+    environment = {}
+    for slot in GENERATION[app_name]["slots"]:
+        value = asked.get(RUN_FIELD_PREFIX + slot["setting"], "").strip()
+        if route == "claude" and value not in claude_models:
+            continue
+        if value:
+            environment[slot[backend]] = value
+    return environment
 
 
 # ---- What a job receives ----
@@ -431,8 +488,9 @@ def save_typed_keys(form):
     """
     saved = 0
     for variable, name in KEY_NAMES.items():
-        value = form.get(f"key|{variable}", "").strip()
-        if value:
-            keys.use_everywhere(name, variable, value)
-            saved += 1
+        for value in form.getlist(f"key|{variable}"):
+            if value.strip():
+                keys.use_everywhere(name, variable, value.strip())
+                saved += 1
+                break
     return saved

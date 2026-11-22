@@ -162,7 +162,7 @@ if (runDialog && runDialog.querySelector("[data-estimate-url]")) {
       chooseItems(form, "list");
       return;
     }
-    if (event.target.name === "step" || event.target.name === "again pepa-sum") {
+    if (event.target.name === "step" || event.target.name === "again pepa-sum" || event.target.name.startsWith("run_model|")) {
       loadEstimate(form);
       return;
     }
@@ -1287,6 +1287,37 @@ async function keepRegionFresh(region) {
   }
 }
 
+
+// ---- A run's cost after a change of model ----
+
+document.addEventListener("change", function (event) {
+  const field = event.target;
+  if (!field.name || !field.name.startsWith("run_model|") || field.closest("#run-dialog")) {
+    return;
+  }
+  refreshCost(field.form);
+});
+
+async function refreshCost(form) {
+  const cost = document.querySelector("[data-cost]");
+  if (!cost) {
+    return;
+  }
+  const address = new URL(window.location.href);
+  for (const field of form.querySelectorAll('[name^="run_model|"]')) {
+    address.searchParams.set(field.name, field.value);
+  }
+  cost.textContent = "Working out the cost…";
+  try {
+    const response = await fetch(address.href);
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fresh = page.querySelector("[data-cost]");
+    cost.textContent = fresh ? fresh.textContent : "The cost could not be worked out for this model.";
+    history.replaceState(history.state, "", address.href);
+  } catch (error) {
+    cost.textContent = "The console did not answer, so the cost for this model is not known.";
+  }
+}
 
 // ---- Swapping one part of a page ----
 

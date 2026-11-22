@@ -56,7 +56,7 @@ def new_name():
     return datetime.now().strftime(CONVERSATION_NAME)
 
 
-def start_question(question, conversation_name, list_name):
+def start_question(question, conversation_name, list_name, environment=None):
     """Start pepa-review answering one question as a job, and return the job's id.
 
     Raises:
@@ -67,7 +67,7 @@ def start_question(question, conversation_name, list_name):
     values = {"--question": question.strip(), "--conversation": Path(conversation_name).name}
     if list_name:
         values["--list"] = str(lists.list_path(list_name))
-    return jobs.start_job("pepa-review", "ask", values)
+    return jobs.start_job("pepa-review", "ask", values, environment)
 
 
 def running_question(conversation_name):

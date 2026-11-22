@@ -1,10 +1,9 @@
 <label class="field"><span>{{ field.label }}</span>
   {% if field.choices %}
   <select name="{{ field.variable }}">
-    {% if not field.default %}<option value="">Default</option>{% endif %}
     {% for value, label in field.choices.items() %}<option value="{{ value }}"{% if value == (field.value or field.default) %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
   {% else %}
-  <input type="number" name="{{ field.variable }}" min="{{ field.low }}" max="{{ field.high }}" value="{{ field.value }}" placeholder="Default">
+  <input type="number" name="{{ field.variable }}" min="{{ field.low }}" max="{{ field.high }}" value="{{ field.value }}" placeholder="Usual: {{ field.default }}">
   {% endif %}
 </label>

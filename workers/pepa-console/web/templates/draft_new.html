@@ -19,15 +19,18 @@
   {% if action == "draft" %}<p class="supporting">Each paragraph goes into the section its move belongs to, such as Introduction or Methods.</p>{% endif %}
   {% endif %}
   {% if estimate and not estimate.no_reply %}
-  <p class="supporting">{{ estimate.words }}</p>
-  <form class="form-actions" method="post" data-forget-kept="draft/{{ action }}">
+  <p class="supporting" data-cost>{{ estimate.words }}</p>
+  <form class="run-form" method="post" data-forget-kept="draft/{{ action }}">
     <input type="hidden" name="token" value="{{ token }}">
     {% for name, value in inputs.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-    <a class="button text" href="{{ url_for('draft.action_page', action=action) }}">Cancel</a>
-    <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
+    <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
+    <div class="form-actions">
+      <a class="button text" href="{{ url_for('draft.action_page', action=action) }}">Cancel</a>
+      <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
+    </div>
   </form>
   {% else %}
-  <p class="supporting">{{ info.app }} could not estimate this.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>{{ info.command }}</strong> on its <a href="{{ url_for('console.app_page', name=info.app) }}">app page</a> to see why.</p>
+  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
   {% endif %}
 </div>
 {% endblock %}

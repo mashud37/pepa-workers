@@ -23,7 +23,7 @@
     <div class="route-fields when-claude">
       <label class="field wide"><span>Claude API key</span>
         <input type="password" name="key|ANTHROPIC_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.ANTHROPIC_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
-        <small class="hint">Stored on this computer only. Each worker writes with its usual Claude model; choose per worker below to change one.</small>
+        <small class="hint">Stored on this computer only. Each worker writes with its usual Claude model. To use another, pick it in the Model setting of a run, or under Choose per worker below.</small>
       </label>
     </div>
 
@@ -50,7 +50,7 @@
 
   <section class="card model-card embedding-card" id="embeddings" aria-labelledby="embeddings-title">
     <h2 class="title" id="embeddings-title">Embeddings</h2>
-    <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. After a change, build the review index again with Rebuild from scratch ticked.</p>
+    <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. After a change, run Update review index in the Library with Build the index again from scratch chosen in its Settings.</p>
     <div class="fields">
       <label class="field"><span>Provider</span>
         <select name="embedding|provider">
@@ -112,6 +112,10 @@
       </div>
 
       <div class="route-fields when-server">
+        <label class="field wide when-openai"><span>OpenAI API key</span>
+          <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
+          <small class="hint">Stored on this computer only.</small>
+        </label>
         <div class="field wide when-computer"><span>Server address</span>
           <div class="combo">
             <input type="text" name="{{ app.name }}|base_url" value="{% if app.chosen.route == 'computer' %}{{ app.chosen.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
@@ -146,7 +150,7 @@
     {% for key in store.stored %}
     <div class="row-item static">
       <span class="name">{{ key.name }}</span>
-      <span class="supporting mono">{{ key.variable }}</span>
+      <span class="supporting">{{ key.label }}</span>
       <span class="meta">{% if key.used_by %}{{ key.used_by | length }} worker{% if key.used_by | length != 1 %}s{% endif %}{% else %}Unused{% endif %}</span>
       <form method="post" action="{{ url_for('console.keys_delete') }}" data-confirm="Delete {{ key.name }}?" data-confirm-detail="Workers using it are left with none." data-confirm-button="Delete">
         <input type="hidden" name="token" value="{{ token }}">
@@ -163,9 +167,9 @@
       {% for row in app.rows %}
       <tr>
         <td class="app-cell">{% if loop.first %}{{ app.name }}{% endif %}</td>
-        <td class="mono supporting">{{ row.variable }}</td>
+        <td class="supporting">{{ row.label }}</td>
         <td class="select-cell">
-          <select name="assign|{{ app.name }}|{{ row.variable }}" aria-label="{{ app.name }} {{ row.variable }}">
+          <select name="assign|{{ app.name }}|{{ row.variable }}" aria-label="{{ app.name }}: {{ row.label }}">
             <option value="">None chosen</option>
             {% for option in row.options %}<option{% if option == row.chosen %} selected{% endif %}>{{ option }}</option>{% endfor %}
           </select>
@@ -185,9 +189,9 @@
   <form method="post" action="{{ url_for('console.keys_add') }}" autocomplete="off">
     <input type="hidden" name="token" value="{{ token }}">
     <h2>Add key</h2>
-    <label class="field"><span>Name</span><input type="text" name="name" placeholder="my-key" required></label>
-    <label class="field"><span>Variable</span><select name="variable">{% for variable in store.variables %}<option>{{ variable }}</option>{% endfor %}</select></label>
-    <label class="field"><span>Value</span><input type="password" name="value" autocomplete="new-password" required></label>
+    <label class="field"><span>What the key is for</span><select name="variable">{% for each in store.variables %}<option value="{{ each.variable }}">{{ each.label }}</option>{% endfor %}</select></label>
+    <label class="field"><span>The key</span><input type="password" name="value" autocomplete="new-password" required></label>
+    <label class="field"><span>A name to tell it apart from your other keys</span><input type="text" name="name" placeholder="For example: work-openai" required></label>
     <label class="check"><input type="checkbox" name="everywhere" checked><span>Use for every worker without a key</span></label>
     <div class="actions">
       <button type="button" class="text" data-close>Cancel</button>

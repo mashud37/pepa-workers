@@ -54,7 +54,7 @@ PIPELINE_STEPS = [
     {"app": "pepa-prep", "command": "extract", "label": "Prepare PDFs", "needs": "", "estimated": False, "card": True, "ticked": True, "again": {"label": "Items already prepared", "redo": "Prepare them again"}},
     {"app": "pepa-sum", "command": "summarize", "label": "Summarise", "needs": "generation", "estimated": True, "card": True, "ticked": False, "again": {"label": "Items already summarised", "redo": "Summarise them again"}},
     {"app": "pepa-read", "command": "index", "label": "Update search index", "needs": "", "estimated": False, "card": True, "ticked": True},
-    {"app": "pepa-review", "command": "index", "label": "Update review index", "needs": "embedding", "estimated": False, "card": True, "ticked": False},
+    {"app": "pepa-review", "command": "index", "label": "Update review index", "needs": "embedding", "estimated": False, "card": True, "ticked": False, "again": {"label": "Papers already in the index", "redo": "Build the index again from scratch"}},
     {"app": "pepa-review", "command": "biblio", "label": "Look up citations", "needs": "", "estimated": False, "card": False, "ticked": True},
 ]
 
@@ -273,6 +273,8 @@ def pipeline_steps():
             settings = options.card_view(step["app"])
         if step.get("again"):
             settings = [again_field(step)] + settings
+        if step["needs"] == "generation":
+            settings = models.run_model_fields(step["app"], {}) + settings
         steps.append({**step, "missing": missing, "settings": settings})
     return steps
 
@@ -308,6 +310,7 @@ def library_estimate():
             extra["PEPA_ONLY_FILE"] = str(only_file)
         if "pepa-prep extract" in ticked:
             sum_more = folders.unprepared_count(only)
+        extra.update(models.run_model_environment("pepa-sum", request.form))
         flags = ["--estimate", "--more", str(sum_more)]
         if request.form.get("again pepa-sum") == "redo":
             flags.append("--force")
@@ -354,6 +357,8 @@ def library_run():
             step["only"] = only
         if step["estimated"]:
             step["values"] = {"--approve-cost": request.form.get(f"limit {step['app']}", ""), "--wait": "on"}
+        if step["needs"] == "generation":
+            step["environment"] = models.run_model_environment(step["app"], request.form)
         if request.form.get(f"again {step['app']}") == "redo":
             step["values"] = {**step.get("values", {}), "--force": "on"}
         if step["command"] == "biblio":

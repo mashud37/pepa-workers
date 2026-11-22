@@ -397,6 +397,7 @@ def start_chain(steps):
             "label": step["label"],
             "values": step.get("values", {}),
             "only": step.get("only"),
+            "environment": step.get("environment", {}),
             "job_id": None,
             "status": "waiting",
             "error": "",
@@ -481,7 +482,7 @@ def run_chain(chain_id):
             with LOCK:
                 step["status"] = "skipped"
             continue
-        extra = {}
+        extra = dict(step.get("environment", {}))
         if step["only"] is not None:
             extra["PEPA_ONLY_FILE"] = str(paths.only_list_for(step["app"], step["only"], f"chain{chain_id}"))
         question = cost_question(step, extra)

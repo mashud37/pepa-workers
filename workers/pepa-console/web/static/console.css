@@ -756,3 +756,8 @@ body.busy .buddy .ink rect { animation: write 1.4s steps(1, end) infinite; anima
   .run-bar, .items-bar, .stage-bar { border: 1px solid CanvasText; }
   .run-bar span, .items-bar span, .stage-bar span { background: Highlight; }
 }
+
+/* A run's own settings, such as its model, above the buttons that start it. */
+.run-form { display: grid; gap: 16px; }
+.run-models { display: grid; gap: 12px; max-width: 480px; }
+.run-models:empty { display: none; }

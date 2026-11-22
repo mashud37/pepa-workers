@@ -12,6 +12,14 @@ NAME_SEPARATORS = [
     "_",
 ]
 OWNER_ONLY = 0o600
+# What each key is for, in the words the page shows instead of the variable it arrives in.
+KEY_LABELS = {
+    "ANTHROPIC_API_KEY": "Claude (Anthropic), for writing",
+    "PEPA_LLM_API_KEY": "OpenAI, for writing",
+    "GEMINI_API_KEY": "Gemini, for finding similar papers",
+    "PEPA_EMBED_API_KEY": "OpenAI, for finding similar papers",
+    "OPENALEX_API_KEY": "OpenAlex, for paid citation searches",
+}
 
 
 def key_variables():
@@ -60,7 +68,7 @@ def add_key(name, variable, value, everywhere):
     if not plain_name.isalnum():
         raise ValueError("A key name uses letters, digits, hyphens and underscores only.")
     if variable not in key_variables():
-        raise ValueError(f"No app reads {variable}.")
+        raise ValueError("Choose what the key is for.")
     if not value.strip():
         raise ValueError("The key value is empty.")
 
@@ -152,7 +160,7 @@ def page_view():
     stored_keys = []
     for name, stored in sorted(store["keys"].items()):
         users = [app_name for app_name, chosen in store["assign"].items() if name in chosen.values()]
-        stored_keys.append({"name": name, "variable": stored["variable"], "used_by": users})
+        stored_keys.append({"name": name, "variable": stored["variable"], "label": KEY_LABELS.get(stored["variable"], stored["variable"]), "used_by": users})
 
     apps = []
     for app in APPS:
@@ -162,11 +170,11 @@ def page_view():
         rows = []
         for variable in app.keys:
             options = [row["name"] for row in stored_keys if row["variable"] == variable]
-            rows.append({"variable": variable, "chosen": chosen.get(variable, ""), "options": options})
+            rows.append({"variable": variable, "label": KEY_LABELS.get(variable, variable), "chosen": chosen.get(variable, ""), "options": options})
         apps.append({"name": app.name, "rows": rows})
 
     return {
         "stored": stored_keys,
         "apps": apps,
-        "variables": key_variables(),
+        "variables": [{"variable": variable, "label": KEY_LABELS.get(variable, variable)} for variable in key_variables()],
     }

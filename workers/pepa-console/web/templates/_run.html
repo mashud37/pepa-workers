@@ -12,7 +12,7 @@
       <button class="text danger">Stop</button>
     </form>
     <button type="button" class="text" data-run-close="{{ log_url[:-4] }}/dismiss"{% if run.status == "running" %} hidden{% endif %}>Close</button>
-    <button type="button" class="text" data-run-hide>Hide</button>
+    <button type="button" class="text" data-run-hide>Keep running in the background</button>
   </div>
   {% if run.can_continue is defined %}
   <div class="run-ask" data-ask hidden>

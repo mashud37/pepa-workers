@@ -82,17 +82,17 @@ def review_values(text_path, list_name, structure):
     return values
 
 
-def review_estimate(text_path, list_name, structure):
+def review_estimate(text_path, list_name, structure, environment=None):
     """What a review will cost, worded, or None when pepa-review could not say."""
     values = review_values(text_path, list_name, structure)
     flags = ["--input", values["--input"], "--structure", structure]
     if "--list" in values:
         flags = flags + ["--list", values["--list"]]
-    return estimates.estimate("pepa-review", "review", flags)
+    return estimates.estimate("pepa-review", "review", flags, environment)
 
 
-def start_review(text_path, list_name, structure, name):
+def start_review(text_path, list_name, structure, name, environment=None):
     """Start pepa-review writing the review into the file `name` as a job, and return the job's id."""
     values = review_values(text_path, list_name, structure)
     values["--output"] = name
-    return jobs.start_job("pepa-review", "review", values)
+    return jobs.start_job("pepa-review", "review", values, environment)

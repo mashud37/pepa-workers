@@ -8,7 +8,7 @@
 
 {% if missing %}
 <section class="card start" aria-labelledby="missing-title">
-  <h2 class="title" id="missing-title">{{ missing }} work{% if missing != 1 %}s{% endif %} not found for free</h2>
+  <h2 class="title" id="missing-title">{{ missing }} paper{% if missing != 1 %}s{% endif %} the free sources could not find</h2>
   <p class="supporting">OpenAlex can search them by title, at a cost shown before it runs.</p>
   <div class="form-actions"><a class="button tonal" href="{{ url_for('explore.citations_new') }}">Search OpenAlex by title</a></div>
 </section>

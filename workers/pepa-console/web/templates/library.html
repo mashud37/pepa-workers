@@ -34,8 +34,8 @@
   <li><a href="#papers"><span class="count">{{ "{:,}".format(summary.pdfs) }}{% if summary.pdfs_capped %}+{% endif %}</span><span class="label">PDFs</span></a></li>
   <li><a href="{{ url_for('console.browse_page', name='pepa-prep', slot='results', **{'in': 'text'}) }}"><span class="count">{{ "{:,}".format(summary.prepared) }}</span><span class="label">Prepared</span></a></li>
   <li><a href="{{ url_for('console.browse_page', name='pepa-sum', slot='results', q='sum_') }}"><span class="count">{{ "{:,}".format(summary.summarised) }}</span><span class="label">Summarised</span></a></li>
-  <li><a href="{{ url_for('explore.explore_page') }}"><span class="count">{{ summary.search_index or "None" }}</span><span class="label">Search index</span></a></li>
-  <li><a href="{{ url_for('console.app_page', name='pepa-review') }}"><span class="count">{{ summary.review_index or "None" }}</span><span class="label">Review index</span></a></li>
+  <li><a href="{{ url_for('explore.explore_page') }}"><span class="count">{{ summary.search_index or "Not built" }}</span><span class="label">Search index</span></a></li>
+  <li><a href="{{ url_for('console.app_page', name='pepa-review') }}"><span class="count">{{ summary.review_index or "Not built" }}</span><span class="label">Review index</span></a></li>
   <li><a href="{{ url_for('explore.citations_page') }}"><span class="count">{{ "{:,}".format(cited.found | length) }}</span><span class="label">Citations</span></a></li>
 </ol>
 
@@ -131,7 +131,7 @@
           <td class="paper-lists">{% if row.lists %}{{ row.lists | join(", ") }}{% else %}<span class="none" aria-label="In no list">–</span>{% endif %}</td>
           <td>{% if row.pages is none %}…{% else %}{{ "{:,}".format(row.pages) }}{% endif %}</td>
           <td{% if row.skip_prep %} class="skipped"{% endif %}>{% if row.skip_prep %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared > 1 %}{{ row.prepared }} chapters{% elif row.prepared == 1 %}<span class="done" aria-label="Done">✓</span>{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
-          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.in_batch %}In a batch{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
+          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.in_batch %}Waiting at Anthropic{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -140,7 +140,7 @@
 </form>
 {% with collect_ticked = True, stems = [] %}{% include "_add_to_list.html" %}{% endwith %}
 {% if own_pdfs %}
-<form id="remove-copies" method="post" action="{{ url_for('console.papers_remove_copies') }}" data-collect-ticked data-confirm="Remove these PDF copies?" data-confirm-detail="Only papers already prepared lose their copy. Their text, summaries and search stay. To mark chapters or prepare them again, copy the PDFs in again." data-confirm-button="Remove">
+<form id="remove-copies" method="post" action="{{ url_for('console.papers_remove_copies') }}" data-collect-ticked data-confirm="Remove these PDF copies?" data-confirm-detail="Only papers already prepared lose their copy. Their text, summaries and search stay. To prepare them again, copy the PDFs in again." data-confirm-button="Remove">
   <input type="hidden" name="token" value="{{ token }}">
   <input type="hidden" name="back" value="{{ request.full_path }}#papers">
 </form>
@@ -167,7 +167,7 @@
   <form method="post" action="{{ url_for('console.library_run') }}" data-fetch="run" data-slot="pipeline-run" data-estimate-url="{{ url_for('console.library_estimate') }}">
     <input type="hidden" name="token" value="{{ token }}">
     <h2 id="run-title">Process items</h2>
-    <p class="supporting">Ticked steps run in order and skip items already done.</p>
+    <p class="supporting">Ticked steps run in order. Each skips the items it has already done, unless its Settings say to do them again.</p>
     <fieldset class="which-items" data-which-url="{{ url_for('console.library_names') }}">
       <legend>Which items</legend>
       <label class="choice-chip"><input type="radio" name="which" value="all" checked>All {{ "{:,}".format(listing.total) }}</label>
@@ -195,7 +195,7 @@
     <div data-only-names></div>
     <div class="checklist">
       {% for step in steps %}
-      <label class="check"><input type="checkbox" name="step" value="{{ step.app }} {{ step.command }}"{% if step.missing %} disabled{% elif step.ticked %} checked{% endif %}{% if step.estimated %} data-estimate-step="{{ step.app }}"{% endif %}><span class="grow">{{ step.label }}{% if step.missing %}<a class="check-note" href="{{ url_for('console.models_page') }}">{{ missing_notes[step.missing] }}</a>{% endif %}</span>{% if step.needs %}<span class="chip">API costs</span>{% endif %}</label>
+      <label class="check"><input type="checkbox" name="step" value="{{ step.app }} {{ step.command }}"{% if step.missing %} disabled{% elif step.ticked %} checked{% endif %}{% if step.estimated %} data-estimate-step="{{ step.app }}"{% endif %}><span class="grow">{{ step.label }}{% if step.missing %}<a class="check-note" href="{{ url_for('console.models_page') }}">{{ missing_notes[step.missing] }}</a>{% endif %}</span>{% if step.needs %}<span class="chip">Billed to your key</span>{% endif %}</label>
       {% if not step.missing and step.settings %}
       <div class="step-options"{% if step.estimated %} data-step-options="{{ step.app }}" hidden{% endif %}>
         {% if step.estimated %}

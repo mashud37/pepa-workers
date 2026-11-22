@@ -6,7 +6,7 @@
   <a class="button filled" href="{{ url_for('console.library', run='pepa-review index') }}">Build the review index</a>
   {% elif missing == "model" %}
   <h2 class="title" id="gate-title">Choose a model first</h2>
-  <p class="supporting">This writes with a language model: a service such as Claude or DeepSeek, which needs an API key, or a model on this computer, which needs none.</p>
+  <p class="supporting">This writes with a language model: Claude or OpenAI, which need an API key, or a model on this computer, which needs none.</p>
   <a class="button filled" href="{{ url_for('console.models_page') }}">Choose a model</a>
   {% elif missing == "key" %}
   <h2 class="title" id="gate-title">Add the model's key first</h2>
@@ -14,7 +14,7 @@
   <a class="button filled" href="{{ url_for('console.models_page') }}">Add the key</a>
   {% elif missing == "embedding" %}
   <h2 class="title" id="gate-title">Choose an embedding model first</h2>
-  <p class="supporting">Finding papers by meaning needs an embedding model: Gemini with a key, or one on this computer, which needs none.</p>
+  <p class="supporting">Finding papers by meaning needs an embedding model: Gemini or OpenAI, with a key, or one on this computer, which needs none.</p>
   <a class="button filled" href="{{ url_for('console.models_page') }}#embeddings">Choose an embedding model</a>
   {% endif %}
 </section>

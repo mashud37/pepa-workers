@@ -14,7 +14,7 @@
   </div>
   <details class="advanced"{% if advanced %} open{% endif %}>
     <summary>Advanced search</summary>
-    <p class="supporting section-note">Each box looks in one part of the briefs. Papers not yet summarised are found by the plain search only.</p>
+    <p class="supporting section-note">Each box looks in one part of the summaries, such as their methods. Papers not yet summarised are found by the search box above only.</p>
     <div class="fields">
       <label class="field"><span>Author</span><input type="text" name="author" value="{{ wanted.author }}"></label>
       {% for field in fields %}
@@ -46,7 +46,7 @@
     <input type="checkbox" name="stem" value="{{ result.stem }}" form="add-to-list-form" aria-label="Tick {{ result.title }}">
     <a class="result" href="{{ url_for('explore.paper_page', stem=result.stem, back=request.full_path) }}">
       <span class="result-title">{{ result.title }}</span>
-      <span class="result-authors">{{ result.authors }}{% if not result.summarised %}<span class="chip">Full text only</span>{% endif %}</span>
+      <span class="result-authors">{{ result.authors }}{% if not result.summarised %}<span class="chip">Not summarised yet: found in its full text</span>{% endif %}</span>
       {% if result.parts | length > 1 %}<span class="result-snippet">{% for part in result.parts %}{% if part.matched %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</span>{% endif %}
     </a>
   </li>

@@ -286,9 +286,9 @@ def structure_library():
     return {"papers": library.get("n_papers", 0), "when": when, "structures": structures}
 
 
-def patterns_estimate():
+def patterns_estimate(environment=None):
     """What learning the field's structures would cost, worded, or {"no_reply": why} when pepa-plan could not say."""
-    reply = jobs.json_reply("pepa-plan", "abstract", ["--estimate"])
+    reply = jobs.json_reply("pepa-plan", "abstract", ["--estimate"], environment)
     if "no_reply" in reply:
         return reply
     mode = reply["auto"]
@@ -302,12 +302,12 @@ def patterns_estimate():
     return {"papers": reply["papers"], "dollars": dollars, "words": words}
 
 
-def start_patterns(dollars):
+def start_patterns(dollars, environment=None):
     """Start pepa-plan learning the field's structures, spending no more than `dollars`, and return the job's id."""
     values = {"--with-blueprints": "on"}
     if dollars is not None:
         values["--approve-cost"] = f"{dollars + 0.01:.2f}"
-    return jobs.start_job("pepa-plan", "abstract", values)
+    return jobs.start_job("pepa-plan", "abstract", values, environment)
 
 
 # ---- Running an action ----
@@ -365,11 +365,11 @@ def job_values(action, inputs):
     return values
 
 
-def action_estimate(action, inputs):
+def action_estimate(action, inputs, environment=None):
     """What an action will cost, as the worker's estimate plus "words", or None when the worker could not say."""
     values = job_values(action, inputs)
     command = get_command(ACTIONS[action]["app"], ACTIONS[action]["command"])
-    return estimates.estimate(ACTIONS[action]["app"], ACTIONS[action]["command"], jobs.form_flags(command, values))
+    return estimates.estimate(ACTIONS[action]["app"], ACTIONS[action]["command"], jobs.form_flags(command, values), environment)
 
 
 def input_keys(action, inputs):
@@ -381,13 +381,13 @@ def input_keys(action, inputs):
     return keys
 
 
-def start_action(action, inputs):
+def start_action(action, inputs, environment=None):
     """Start an action as a job writing a new file, remember what it is made from, and return the file's name."""
     values = job_values(action, inputs)
     prefix = KINDS[action]["pattern"].removesuffix("*.md")
     name = f"{prefix}{datetime.now().strftime(NAME_TIME)}.md"
     values["--output"] = name
-    jobs.start_job(ACTIONS[action]["app"], ACTIONS[action]["command"], values)
+    jobs.start_job(ACTIONS[action]["app"], ACTIONS[action]["command"], values, environment)
     papers = papers_label(inputs.get("papers", "")) if action == "gaps" else ""
     record_made_from(name, action, input_keys(action, inputs), papers)
     return name

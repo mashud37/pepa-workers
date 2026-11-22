@@ -4,7 +4,7 @@ Each paid step shows its cost first.
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from werkzeug.utils import secure_filename
 
-from web import drafting, jobs, word_export
+from web import drafting, jobs, models, word_export
 
 bp = Blueprint("draft", __name__)
 WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -76,7 +76,8 @@ def action_new(action):
     wanted_action(action)
     inputs = wanted_inputs(request.args)
     try:
-        estimate = drafting.action_estimate(action, inputs)
+        app_name = drafting.ACTIONS[action]["app"]
+        estimate = drafting.action_estimate(action, inputs, models.run_model_environment(app_name, request.args))
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("draft.action_page", action=action))
@@ -88,6 +89,7 @@ def action_new(action):
         made_from=[drafting.title_of(key) for key in drafting.input_keys(action, inputs)],
         papers=drafting.papers_label(inputs["papers"]),
         estimate=estimate,
+        run_models=models.run_model_fields(drafting.ACTIONS[action]["app"], request.args),
     )
 
 
@@ -95,7 +97,7 @@ def action_new(action):
 def action_run(action):
     wanted_action(action)
     try:
-        name = drafting.start_action(action, wanted_inputs(request.form))
+        name = drafting.start_action(action, wanted_inputs(request.form), models.run_model_environment(drafting.ACTIONS[action]["app"], request.form))
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("draft.action_page", action=action))
@@ -138,17 +140,19 @@ def structures_page():
 
 @bp.route("/draft/patterns")
 def patterns_new():
-    return render_template("draft_patterns.html", estimate=drafting.patterns_estimate())
+    environment = models.run_model_environment("pepa-plan", request.args)
+    return render_template("draft_patterns.html", estimate=drafting.patterns_estimate(environment), run_models=models.run_model_fields("pepa-plan", request.args))
 
 
 @bp.route("/draft/patterns", methods=["POST"])
 def patterns_run():
-    estimate = drafting.patterns_estimate()
+    environment = models.run_model_environment("pepa-plan", request.form)
+    estimate = drafting.patterns_estimate(environment)
     if "no_reply" in estimate:
         flash(f"pepa-plan could not say what learning the structures costs. {estimate['no_reply']}")
         return redirect(url_for("draft.structures_page"))
     try:
-        drafting.start_patterns(estimate["dollars"])
+        drafting.start_patterns(estimate["dollars"], environment)
     except ValueError as error:
         flash(str(error))
     return redirect(url_for("draft.structures_page"))

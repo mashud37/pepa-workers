@@ -2,7 +2,7 @@
 {% block title %}Structures · Ideas · pepa{% endblock %}
 {% block content %}
 {% include "_draft_tabs.html" %}
-<p class="supporting section-note">The shapes papers in your library tend to take: the moves they make, in what order, and how much room each one gets. A way to see how your field argues, and something an outline can lean on, not a template to fill in.</p>
+<p class="supporting section-note">The shapes papers in your library tend to take: what each part does, such as setting out a gap or describing a method, in what order, and how much room each part gets. A way to see how your field argues, and something an outline can lean on, not a template to fill in.</p>
 {% if patterns_run %}
 {% with run = patterns_run, log_url = url_for('console.job_log', job_id=patterns_run.id), reload_when_done = True %}{% include "_run.html" %}{% endwith %}
 {% endif %}
@@ -10,7 +10,7 @@
 {% if not library.structures %}
 <section class="card start">
   <p class="title">No structures learned yet</p>
-  <p class="supporting">pepa-plan reads your summarised papers for the move each paragraph makes, and finds the shapes they share. It costs a little, shown before it runs.</p>
+  <p class="supporting">pepa-plan reads your summarised papers for what each paragraph does, and finds the shapes they share. It costs a little, shown before it runs.</p>
   <div class="form-actions"><a class="button tonal" href="{{ url_for('draft.patterns_new') }}">Learn the structures</a></div>
 </section>
 {% else %}

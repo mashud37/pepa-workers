@@ -10,16 +10,19 @@
 </nav>
 <div class="card start">
   <p class="title">Learn how papers in your library are built</p>
-  <p class="supporting">pepa-plan labels the move each paragraph makes in your summarised papers, then finds the shapes they share and how each part usually unfolds. Papers it has read before are not read again.</p>
+  <p class="supporting">pepa-plan reads your summarised papers and notes what each paragraph does, such as setting out a gap or describing a method. It then finds the shapes the papers share and how each part usually unfolds. Papers it has read before are not read again.</p>
   {% if estimate and not estimate.no_reply %}
-  <p class="supporting">{{ estimate.words }}</p>
-  <form class="form-actions" method="post">
+  <p class="supporting" data-cost>{{ estimate.words }}</p>
+  <form class="run-form" method="post">
     <input type="hidden" name="token" value="{{ token }}">
-    <a class="button text" href="{{ url_for('draft.structures_page') }}">Cancel</a>
-    <button class="filled">Learn the structures</button>
+    <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
+    <div class="form-actions">
+      <a class="button text" href="{{ url_for('draft.structures_page') }}">Cancel</a>
+      <button class="filled">Learn the structures</button>
+    </div>
   </form>
   {% else %}
-  <p class="supporting">pepa-plan could not estimate this.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>abstract</strong> on its <a href="{{ url_for('console.app_page', name='pepa-plan') }}">app page</a> to see why.</p>
+  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
   {% endif %}
 </div>
 {% endblock %}

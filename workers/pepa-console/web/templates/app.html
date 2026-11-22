@@ -90,7 +90,7 @@
     <summary>
       <span class="name">{{ command.name }}</span>
       <span class="supporting">{{ command.help }}</span>
-      {% if command.kind in ["terminal", "service"] %}<span class="chip">Terminal</span>{% endif %}
+      {% if command.kind in ["terminal", "service"] %}<span class="chip">Opens its own window</span>{% endif %}
       <span class="dot{% if job %} dot-{{ job.status }}{% endif %}" data-dot role="img" aria-label="{% if job %}{{ job.label }}{% endif %}"{% if not job %} hidden{% endif %}></span>
       {{ icon.chevron() }}
     </summary>
@@ -98,7 +98,7 @@
       {% if command.kind in ["terminal", "service"] %}
       <code class="command-line">{% if installed %}{{ app.name }} {{ command.name }}{% else %}cd "{{ app.path }}"; python manage.py {{ command.name }}{% endif %}</code>
       {% else %}
-      <form method="post" action="{{ url_for('console.app_run', name=app.name, command_name=command.name) }}" data-fetch="run" data-slot="run-{{ command.name }}"{% if command.kind == "heavy" %} data-confirm="Run {{ app.name }} {{ command.name }}?" data-confirm-detail="This does real work and may incur API costs."{% elif command.kind == "destructive" %} data-confirm="{{ command.help }}?" data-confirm-detail="This cannot be undone." data-confirm-button="Delete"{% endif %}>
+      <form method="post" action="{{ url_for('console.app_run', name=app.name, command_name=command.name) }}" data-fetch="run" data-slot="run-{{ command.name }}"{% if command.kind == "heavy" %} data-confirm="Run {{ app.name }} {{ command.name }}?" data-confirm-detail="It starts now. If it writes with a paid model, your key is billed."{% elif command.kind == "destructive" %} data-confirm="{{ command.help }}?" data-confirm-detail="This cannot be undone." data-confirm-button="Delete"{% endif %}>
         <input type="hidden" name="token" value="{{ token }}">
         {% set entries = command.fields | rejectattr("type", "equalto", "bool") | list %}
         {% set switches = command.fields | selectattr("type", "equalto", "bool") | list %}
@@ -107,18 +107,18 @@
           {% for field in entries %}
           {% set required = not field.name.startswith("-") %}
           <label class="field">
-            <span>{{ field.name.lstrip("-") | replace("-", " ") | capitalize }}{% if required %} *{% endif %}</span>
+            <span>{{ field.help }}{% if required %} *{% endif %}</span>
             {% if field.type == "choice" %}
             <select name="{{ field.name }}"{% if required %} required{% endif %}>
-              {% if not required %}<option value="">Default</option>{% endif %}
+              {% if not required %}<option value="">As the worker is set up</option>{% endif %}
               {% for choice in field.choices %}<option>{{ choice }}</option>{% endfor %}
             </select>
             {% elif field.type == "int" %}
-            <input type="number" min="0" name="{{ field.name }}" placeholder="{{ field.help }}"{% if required %} required{% endif %}>
+            <input type="number" min="0" name="{{ field.name }}" {% if required %} required{% endif %}>
             {% elif field.type in ["file", "folder"] %}
-            <input type="text" name="{{ field.name }}" list="paths" placeholder="{{ field.help }}"{% if required %} required{% endif %}>
+            <input type="text" name="{{ field.name }}" list="paths" {% if required %} required{% endif %}>
             {% else %}
-            <input type="text" name="{{ field.name }}" placeholder="{{ field.help }}"{% if required %} required{% endif %}>
+            <input type="text" name="{{ field.name }}" {% if required %} required{% endif %}>
             {% endif %}
           </label>
           {% endfor %}

@@ -28,9 +28,13 @@ def cost_words(estimate):
     return f"About {tokens:,} tokens with {estimate['model']}: {price} at list price."
 
 
-def estimate(app_name, command_name, flags):
-    """What a paid step will cost, as the worker's estimate plus "words", or {"no_reply": why} when the worker could not say."""
-    reply = jobs.json_reply(app_name, command_name, flags + ["--estimate"])
+def estimate(app_name, command_name, flags, environment=None):
+    """What a paid step will cost, as the worker's estimate plus "words", or {"no_reply": why} when the worker could not say.
+
+    Args:
+        environment: variables for this one estimate, such as the model a run form asked for.
+    """
+    reply = jobs.json_reply(app_name, command_name, flags + ["--estimate"], environment)
     if "no_reply" in reply:
         return reply
     reply["words"] = cost_words(reply)

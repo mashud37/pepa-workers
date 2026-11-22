@@ -43,7 +43,7 @@ def run(map_file=None, thread=None, only_estimate=False):
         slug = map_cmd.slug_of(t["name"])
         map_cmd.build_map(
             records, np.array(vecs, dtype=float),
-            title=f"Thread map: {t['name']}",
+            title=f"Detail map: {t['name']}",
             stem=f"thread_map_{slug}",
             index_model=index_model,
             min_threads=config.MAP_SUB_MIN_THREADS,

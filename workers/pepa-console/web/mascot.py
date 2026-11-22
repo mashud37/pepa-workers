@@ -90,7 +90,7 @@ TIPS = {
         "Each worker's page has a Settings card for how it runs.",
     ],
     "explore": [
-        "Advanced search looks in one part of the briefs, such as their methods.",
+        "Advanced search looks in one part of the summaries, such as their methods.",
         "Plain words search the whole text too.",
     ],
     "explore/map": [
@@ -149,7 +149,7 @@ TIPS = {
         "Copy one part, or take the whole text to Word.",
     ],
     "draft/structures": [
-        "Each bar is how much of a paper that move usually takes.",
+        "Each bar is how much of a paper that part usually takes.",
         "Open a part to see how its paragraphs usually run.",
         "A structure shows how your field tends to argue. An outline can lean on one.",
     ],
@@ -167,7 +167,7 @@ TIPS = {
     "models": [
         "One choice here writes for every worker. Choose per worker only when one should differ.",
         "A model on this computer needs no key and keeps every item on this computer.",
-        "Show models asks the server which models it has.",
+        "Show models asks the provider which models your key can use.",
         "Keys are kept on this computer, outside your project folder.",
     ],
     "references": [

@@ -12,17 +12,20 @@
   <p class="title">Notes on {% if list_name %}the papers in {{ list_name }}{% else %}the papers closest to {{ text }}{% endif %}</p>
   <p class="supporting">Sections: {{ structure_label }}.</p>
   {% if estimate and not estimate.no_reply %}
-  <p class="supporting">{{ estimate.papers }} papers. {{ estimate.words }}</p>
-  <form class="form-actions" method="post" data-forget-kept="reviews">
+  <p class="supporting" data-cost>{{ estimate.papers }} papers. {{ estimate.words }}</p>
+  <form class="run-form" method="post" data-forget-kept="reviews">
     <input type="hidden" name="token" value="{{ token }}">
     <input type="hidden" name="text" value="{{ text }}">
     <input type="hidden" name="list" value="{{ list_name }}">
     <input type="hidden" name="structure" value="{{ structure }}">
-    <a class="button text" href="{{ url_for('explore.reviews_page', list=list_name) }}">Cancel</a>
-    <button class="filled">Gather the notes</button>
+    <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
+    <div class="form-actions">
+      <a class="button text" href="{{ url_for('explore.reviews_page', list=list_name) }}">Cancel</a>
+      <button class="filled">Gather the notes</button>
+    </div>
   </form>
   {% else %}
-  <p class="supporting">pepa-review could not estimate these notes.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>review</strong> on its <a href="{{ url_for('console.app_page', name='pepa-review') }}">app page</a> to see why.</p>
+  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
   {% endif %}
 </div>
 {% endblock %}

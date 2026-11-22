@@ -102,10 +102,10 @@ def neighbours(field_map, thread):
 
 def detail_maps(field_map, thread):
     """The maps that mapped this theme in detail, newest first."""
-    wanted_title = "Thread map: " + thread["name"]
+    wanted_titles = ["Detail map: " + thread["name"], "Thread map: " + thread["name"]]
     found = []
     for each in all_maps():
-        if each["title"] != wanted_title:
+        if each["title"] not in wanted_titles:
             continue
         detail = load_map(each["file"])
         if detail.get("source") == field_map["map_file"]:

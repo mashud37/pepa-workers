@@ -22,7 +22,7 @@
   <p class="supporting">Every paper is already looked up.</p>
   <div class="form-actions"><a class="button text" href="{{ url_for('explore.citations_page') }}">Back to Citations</a></div>
   {% else %}
-  <p class="supporting">pepa-review could not count the papers.{% if estimate %} {{ estimate.no_reply }}{% endif %} Run <strong>biblio</strong> with <strong>fetch</strong> on its <a href="{{ url_for('console.app_page', name='pepa-review') }}">app page</a> to see why.</p>
+  <p class="supporting">The papers to look up could not be counted.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
   {% endif %}
 </div>
 {% endblock %}

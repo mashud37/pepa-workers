@@ -14,7 +14,7 @@
 <div class="page-head">
   <div class="heading">
     <h2 class="document-title">{{ theme.name }}</h2>
-    <p class="supporting">{{ theme.papers | length }} paper{% if theme.papers | length != 1 %}s{% endif %}{% if theme.shared %}, and {{ theme.shared | length }} shared with other themes{% endif %}{% if not theme.can_detail %}. A theme is mapped in detail from {{ theme.detail_smallest }} papers.{% endif %}</p>
+    <p class="supporting">{{ theme.papers | length }} paper{% if theme.papers | length != 1 %}s{% endif %}{% if theme.shared %}, and {{ theme.shared | length }} shared with other themes{% endif %}{% if not theme.can_detail %}. A theme of {{ theme.detail_smallest }} papers or more can be mapped in detail.{% endif %}</p>
   </div>
   <div class="actions">
     <button type="button" class="tonal" data-open="add-to-list">{{ icon.plus() }}Add its papers to a list</button>

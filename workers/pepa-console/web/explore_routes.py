@@ -127,7 +127,8 @@ def map_page():
 def map_new():
     list_name = wanted_list()
     flags = ["--list", str(lists.list_path(list_name))] if list_name else []
-    return render_template("map_new.html", list_name=list_name, estimate=estimates.estimate("pepa-review", "map", flags))
+    estimate = estimates.estimate("pepa-review", "map", flags, models.run_model_environment("pepa-review", request.args))
+    return render_template("map_new.html", list_name=list_name, estimate=estimate, run_models=models.run_model_fields("pepa-review", request.args))
 
 
 @bp.route("/explore/map/new", methods=["POST"])
@@ -135,7 +136,7 @@ def map_make():
     list_name = wanted_list()
     values = {"--list": str(lists.list_path(list_name))} if list_name else {}
     try:
-        jobs.start_job("pepa-review", "map", values)
+        jobs.start_job("pepa-review", "map", values, models.run_model_environment("pepa-review", request.form))
     except ValueError as error:
         flash(str(error))
     return redirect(url_for("explore.map_page"))
@@ -175,7 +176,8 @@ def theme_detail_new():
         "map_new.html",
         field_map=found["map"],
         theme=found["theme"],
-        estimate=estimates.estimate("pepa-review", "threadmap", flags),
+        estimate=estimates.estimate("pepa-review", "threadmap", flags, models.run_model_environment("pepa-review", request.args)),
+        run_models=models.run_model_fields("pepa-review", request.args),
     )
 
 
@@ -184,7 +186,7 @@ def theme_detail_make():
     found = theme_or_404()
     values = {"--map": found["map"]["file"], "--thread": str(found["theme"]["id"])}
     try:
-        jobs.start_job("pepa-review", "threadmap", values)
+        jobs.start_job("pepa-review", "threadmap", values, models.run_model_environment("pepa-review", request.form))
     except ValueError as error:
         flash(str(error))
     return redirect(url_for("explore.theme_page", map=found["map"]["file"], theme=found["theme"]["id"]))
@@ -199,7 +201,7 @@ def ask_page():
     estimate = None
     if not missing:
         flags = ["--list", str(lists.list_path(list_name))] if list_name else []
-        estimate = estimates.estimate("pepa-review", "ask", flags)
+        estimate = estimates.estimate("pepa-review", "ask", flags, models.run_model_environment("pepa-review", request.args))
     return render_template(
         "ask.html",
         list_name=list_name,
@@ -207,6 +209,7 @@ def ask_page():
         conversations=asking.conversations(),
         estimate=estimate,
         missing=missing,
+        run_models=models.run_model_fields("pepa-review", request.args),
     )
 
 
@@ -216,7 +219,7 @@ def ask_start():
     following_up = bool(request.form.get("conversation"))
     name = request.form.get("conversation") or asking.new_name()
     try:
-        asking.start_question(request.form.get("question", ""), name, list_name)
+        asking.start_question(request.form.get("question", ""), name, list_name, models.run_model_environment("pepa-review", request.form))
     except ValueError as error:
         flash(str(error))
         if not following_up:
@@ -315,7 +318,7 @@ def review_new():
     list_name = wanted_list()
     structure = request.args.get("structure", "")
     try:
-        estimate = reviews.review_estimate(path, list_name, structure)
+        estimate = reviews.review_estimate(path, list_name, structure, models.run_model_environment("pepa-review", request.args))
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("explore.reviews_page", list=list_name))
@@ -326,6 +329,7 @@ def review_new():
         structure=structure,
         structure_label=reviews.STRUCTURES[structure],
         estimate=estimate,
+        run_models=models.run_model_fields("pepa-review", request.args),
     )
 
 
@@ -336,7 +340,7 @@ def review_make():
         abort(404)
     name = reviews.new_name(path)
     try:
-        reviews.start_review(path, wanted_list(), request.form.get("structure", ""), name)
+        reviews.start_review(path, wanted_list(), request.form.get("structure", ""), name, models.run_model_environment("pepa-review", request.form))
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("explore.reviews_page"))

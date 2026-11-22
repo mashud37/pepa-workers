@@ -17,7 +17,8 @@
       </select>
     </label>
   </div>
-  {% if estimate and not estimate.no_reply %}<p class="meta">Each question: {{ estimate.words }}</p>{% elif estimate %}<p class="meta">{{ estimate.no_reply }}</p>{% endif %}
+  <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
+  {% if estimate and not estimate.no_reply %}<p class="meta" data-cost>Each question: {{ estimate.words }}</p>{% elif estimate %}<p class="meta">{{ estimate.no_reply }}</p>{% endif %}
   <div class="form-actions"><button class="filled">Ask</button></div>
 </form>
 </div>

@@ -13,8 +13,8 @@ OPTIONS_FILE_NAME = "options.json"
 # with a "default" sends that value when nothing was chosen, so a console run never stops to ask.
 OPTIONS = {
     "pepa-prep": [
-        {"variable": "PEPAPREP_OCR_DPI", "label": "Scan resolution for scanned pages, in dpi", "low": 72, "high": 600},
-        {"variable": "PEPAPREP_WORKERS", "label": "PDFs prepared at once", "low": 1, "high": 16},
+        {"variable": "PEPAPREP_OCR_DPI", "label": "Sharpness for reading scanned pages, in dots per inch: higher reads small print better but takes longer", "default": "300", "low": 72, "high": 600},
+        {"variable": "PEPAPREP_WORKERS", "label": "PDFs prepared at once", "default": "4", "low": 1, "high": 16},
     ],
     "pepa-sum": [
         {
@@ -28,22 +28,37 @@ OPTIONS = {
                 "batch": "Batch: about half price, can take hours",
             },
         },
-        {"variable": "PEPA_PARA_METHOD", "label": "Paragraph rundown", "choices": {
-            "llm": "Written by the model",
-            "extractive": "Taken from the text, at no cost",
-        }},
-        {"variable": "PEPA_SPEED", "label": "Pace", "choices": {
-            "eco": "Gentle, for a new or low-tier key",
-            "balanced": "Balanced",
-            "turbo": "As fast as the key allows",
-        }},
-        {"variable": "PEPA_CONTEXT_TOKENS", "label": "Longest text the model reads, in tokens", "low": 16384, "high": 2000000},
+        {
+            "variable": "PEPA_PARA_METHOD",
+            "label": "Paragraph by paragraph",
+            "default": "llm",
+            "choices": {
+                "llm": "Summed up by the model, billed to your key",
+                "extractive": "Its key sentences, taken from the paper at no cost",
+            },
+        },
+        {
+            "variable": "PEPA_SPEED",
+            "label": "Requests sent to the model at once",
+            "default": "balanced",
+            "choices": {
+                "eco": "Few: for a new key, whose limits are low",
+                "balanced": "Some: suits most keys",
+                "turbo": "Many: finishes soonest, for a key with high limits",
+            },
+        },
+        {"variable": "PEPA_CONTEXT_TOKENS", "label": "Longest paper a model on this computer reads whole, in tokens (a token is about three quarters of a word)", "default": "32768", "low": 16384, "high": 2000000},
     ],
     "pepa-review": [
-        {"variable": "PEPAREVIEW_USE_BIBLIO", "label": "Use the bibliography database", "choices": {
-            "yes": "Yes",
-            "no": "No",
-        }},
+        {
+            "variable": "PEPAREVIEW_USE_BIBLIO",
+            "label": "Citations found by Look up citations",
+            "default": "yes",
+            "choices": {
+                "yes": "Build notes around the most cited papers",
+                "no": "Leave citations out of the notes",
+            },
+        },
     ],
     "pepa-plan": [
         {
@@ -57,7 +72,7 @@ OPTIONS = {
                 "batch": "Batch: about half price, can take hours",
             },
         },
-        {"variable": "PEPAPLAN_CONCURRENCY", "label": "Requests at once", "low": 1, "high": 32},
+        {"variable": "PEPAPLAN_CONCURRENCY", "label": "Requests sent to the model at once", "default": "8", "low": 1, "high": 32},
     ],
 }
 
