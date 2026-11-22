@@ -42,11 +42,16 @@ def scan_one(path: Path) -> dict | None:
     return {"pages": n, "fraction": have / len(sample)}
 
 
+def splits_into_chapters(pages: int, cfg: dict) -> bool:
+    """True when a PDF of this many pages is split into chapters: splitting is on and it is longer than a book's threshold."""
+    return bool(cfg.get("split_books")) and pages > cfg.get("book_page_threshold", 100)
+
+
 def route(pages: int, fraction: float, cfg: dict) -> str:
     text_frac = 0.10
     if fraction < text_frac:
         return "ocr"
-    return "book" if pages > cfg.get("book_page_threshold", 100) else "straight"
+    return "book" if splits_into_chapters(pages, cfg) else "straight"
 
 
 def scan_existing(out_dir: Path) -> dict:
@@ -78,4 +83,4 @@ def already_done(existing: dict, stem: str, file_route: str, pages: int, cfg: di
         return straight
     if file_route == "book":
         return has_chapters
-    return has_chapters if pages > cfg.get("book_page_threshold", 100) else straight
+    return has_chapters if splits_into_chapters(pages, cfg) else straight

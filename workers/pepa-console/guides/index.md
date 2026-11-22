@@ -24,16 +24,16 @@ folder itself. A folder of papers you already have can be linked there; pepa onl
 
 ## Keys
 
-Summaries, notes, outlines and sketches call a language model: a service such as Claude or
-DeepSeek, which needs an API key, or a model on this computer, which needs none. Preparing PDFs
+Summaries, notes, outlines and sketches call a language model: Claude or OpenAI, which need an
+API key, or a model on this computer, which needs none. Preparing PDFs
 and searching call no model. Choose the model on the **Models** page; a key added there reaches
 every worker that needs it. Steps marked **API costs** are billed to that key and show their cost
 before they run.
 
 ## Models
 
-Every worker writes with the model chosen on the **Models** page: Claude, another service such as
-DeepSeek, Kimi or Qwen, or one running on this computer. [Models](models.md) explains the choices.
+Every worker writes with the model chosen on the **Models** page: Claude, OpenAI, or one running
+on this computer. [Models](models.md) explains the choices.
 
 ## A first run
 

@@ -83,7 +83,6 @@ TIPS = {
         "Process items can run just one of your lists.",
         "The filters above the list combine. Clear filters brings everything back.",
         "Click a year bar to see only those years, or type a range under it.",
-        "Mark chapters splits a book where you say.",
         "Look up citations finds each paper's DOI for free: in the paper, in Zotero, or on Crossref.",
     ],
     "apps": [

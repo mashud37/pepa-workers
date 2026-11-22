@@ -19,6 +19,7 @@ _DEFAULT: dict = {
     "output_folder": "./output",
     "scan_subfolders": False,
     "workers": 4,
+    "split_books": False,
     "book_page_threshold": 100,
     "max_chapters": 80,
     "toc_headings": ["contents", "table of contents", "inhalt", "inhaltsverzeichnis"],
@@ -39,9 +40,13 @@ _FOLDER_ENV = {
     "output_folder": "PEPAPREP_OUTPUT_DIR",
 }
 
-# Whether the input folder's own sub-folders are searched too, as an environment
-# variable, so a launcher can turn it on without editing config.yaml.
-_SUBFOLDERS_ENV = "PEPAPREP_SUBFOLDERS"
+# Switches an environment variable may turn on or off without editing config.yaml: whether the
+# input folder's sub-folders are searched too, and whether a PDF longer than book_page_threshold
+# is split into chapters.
+_SWITCH_ENV = {
+    "scan_subfolders": "PEPAPREP_SUBFOLDERS",
+    "split_books": "PEPAPREP_SPLIT_BOOKS",
+}
 
 # Run settings an environment variable may override, each a whole number.
 _NUMBER_ENV = {
@@ -69,9 +74,10 @@ def load() -> dict:
     for key, env_var in _FOLDER_ENV.items():
         if os.environ.get(env_var):
             cfg[key] = os.environ[env_var]
-    wanted = os.environ.get(_SUBFOLDERS_ENV, "")
-    if wanted:
-        cfg["scan_subfolders"] = wanted.lower() in _YES_WORDS
+    for key, env_var in _SWITCH_ENV.items():
+        wanted = os.environ.get(env_var, "")
+        if wanted:
+            cfg[key] = wanted.lower() in _YES_WORDS
     for key, env_var in _NUMBER_ENV.items():
         if os.environ.get(env_var, "").isdigit():
             cfg[key] = int(os.environ[env_var])

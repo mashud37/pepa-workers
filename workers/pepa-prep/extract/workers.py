@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from . import complete, marks, pdf, toc
+from .categorise import splits_into_chapters
 from .chapter import detect_chapters, split_into_chapters, write_chapters
 from .ocr import ocr_pages
 from .tables import doc_tables
@@ -196,8 +197,7 @@ def extract_ocr(path: Path, out_dir: Path, cfg: dict, progress=None) -> dict:
         how = " from your marks" if strategy == "marked" else " via toc, read by OCR"
         return {"result": write_chapters(path.stem, out_dir, chapters) + how, "warnings": []}
     elements = text_to_elements(pages)
-    threshold = cfg.get("book_page_threshold", 100)
-    if len(pages) > threshold:
+    if splits_into_chapters(len(pages), cfg):
         chapters = split_into_chapters(elements)
         resolved = _resolve_chapters(chapters, elements, cfg, len(pages), "scanned pages")
         chapters, warnings = resolved["chapters"], resolved["warnings"]

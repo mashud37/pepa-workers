@@ -118,14 +118,13 @@
           <th{% if column == 'title' %} class="title-head"{% endif %} aria-sort="{% if ascending %}ascending{% elif descending %}descending{% else %}none{% endif %}"><span class="head-cell"><a class="sort-link" data-swap-link href="{{ url_for('console.library', sort=('-' + column) if ascending else column, **query) }}#papers">{{ label }}<span class="sort-arrow" aria-hidden="true">{% if ascending %}↑{% elif descending %}↓{% endif %}</span></a></span></th>
           {% endif %}
           {% endfor %}
-          <th><span class="visually-hidden">More</span></th>
         </tr>
       </thead>
       <tbody>
         {% for row in listing.rows %}
         <tr>
           <td class="tick"><input type="checkbox" name="name" value="{{ row.name }}" aria-label="Select {{ row.name }}"></td>
-          <td class="paper-name" title="{{ row.name }}">{% if row.prepared %}<a href="{{ url_for('explore.paper_page', stem=row.stem) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</td>
+          <td class="paper-name" title="{{ row.name }}">{% if row.prepared %}<a href="{{ url_for('explore.paper_page', stem=row.stem) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% if row.removed %} <span class="chip">PDF removed</span>{% endif %}</td>
           <td class="paper-authors">{{ row.authors }}</td>
           <td>{% if row.year %}{{ row.year }}{% else %}<span class="none" aria-label="Not known">–</span>{% endif %}</td>
           <td class="paper-venue{% if row.skip_cite %} skipped{% endif %}">{% if row.skip_cite %}<span class="chip">Skipped</span> {% endif %}{% if row.venue %}{{ row.venue }}{% elif row.cite == "missing" %}<span class="muted">Not found</span>{% else %}<span class="none" aria-label="Not looked up">–</span>{% endif %}</td>
@@ -133,7 +132,6 @@
           <td>{% if row.pages is none %}…{% else %}{{ "{:,}".format(row.pages) }}{% endif %}</td>
           <td{% if row.skip_prep %} class="skipped"{% endif %}>{% if row.skip_prep %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared > 1 %}{{ row.prepared }} chapters{% elif row.prepared == 1 %}<span class="done" aria-label="Done">✓</span>{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
           <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.in_batch %}In a batch{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
-          <td class="row-action">{% if row.removed %}<span class="chip">PDF removed</span>{% elif row.book or row.marked or row.prepared > 1 %}<a class="button text" href="{{ url_for('console.chapters_page', file=row.relative) }}">{% if row.marked %}Chapters marked{% else %}Mark chapters{% endif %}</a>{% else %}<details class="row-menu"><summary class="icon-button" aria-label="More for {{ row.title }}">{{ icon.more() }}</summary><div class="menu-card"><a href="{{ url_for('console.chapters_page', file=row.relative) }}">Mark chapters</a></div></details>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
