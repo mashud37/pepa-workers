@@ -156,6 +156,12 @@ CONTEXT_RESERVE_TOKENS = 8_000
 CHARS_PER_TOKEN = 3.5
 
 
+
+# One local reading process peaked at 755 MB on a 220,000-character paper, so each gets 800 MB.
+MEMORY_PER_LOCAL_WORKER_MB = 800
+# Local processes when the free memory cannot be read.
+FALLBACK_LOCAL_WORKERS = 8
+
 def text_budget():
     if load("BACKEND") == "openai-compatible":
         room = context_tokens() - CONTEXT_RESERVE_TOKENS
@@ -323,20 +329,47 @@ def throughput(key):
     return _clamped_int(key, _tier()[limits["tier"]], limits["low"], limits["high"])
 
 
-def local_workers():
-    """Processes for the CPU-bound local stage (PDF read + spaCy + BM25). Run in
-    separate processes so the work escapes the GIL and genuinely parallelises.
+def free_memory_mb():
+    """The memory this computer has free right now, in megabytes, or None where it cannot be read."""
+    if os.name == "nt":
+        import ctypes
 
-    Each worker loads its own spaCy model and holds a paper's text, so this is a
-    memory-bound knob: too many processes exhausts RAM and crashes the run. It is
-    therefore capped conservatively (<=8 by default), NOT raised to the core
-    count. The speed win comes from pinning each worker to a single BLAS/OMP
-    thread (see cli/summarize._pin_threads) so these few workers stop thrashing,
-    not from spawning more of them. Raise LOCAL_WORKERS only if you have the RAM
-    headroom; lower it if memory is tight."""
-    import os
-    default = min(os.cpu_count() or 4, 8)
-    return _clamped_int("LOCAL_WORKERS", default, 1, 32)
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ("length", ctypes.c_ulong),
+                ("load", ctypes.c_ulong),
+                ("total_physical", ctypes.c_ulonglong),
+                ("free_physical", ctypes.c_ulonglong),
+                ("total_page_file", ctypes.c_ulonglong),
+                ("free_page_file", ctypes.c_ulonglong),
+                ("total_virtual", ctypes.c_ulonglong),
+                ("free_virtual", ctypes.c_ulonglong),
+                ("free_extended_virtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatus()
+        status.length = ctypes.sizeof(status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return status.free_physical // 2**20
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**20
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def local_workers():
+    """Processes for the local reading stage (PDF text, spaCy, BM25): one per core, as many as the free memory holds.
+
+    Each process loads its own spaCy model and holds one paper's text, so memory, not cores, is
+    usually the limit. LOCAL_WORKERS overrides the count."""
+    cores = os.cpu_count() or 4
+    free = free_memory_mb()
+    if free is None:
+        default = min(cores, FALLBACK_LOCAL_WORKERS)
+    else:
+        default = max(1, min(cores, free // MEMORY_PER_LOCAL_WORKER_MB))
+    return _clamped_int("LOCAL_WORKERS", default, 1, 64)
 
 
 def local_batch():
