@@ -8,13 +8,43 @@ from draft import prompt as P
 from draft.sections import items_for_section
 from draft.template import SECTIONS, targets
 
-# List prices in US dollars per million tokens, input then output; a model missing here has no known price.
+# List prices in US dollars per million tokens at the standard rate, input then output, from Anthropic's and
+# OpenAI's price pages; a model missing here has no known price.
 PRICES_PER_MILLION = {
     "claude-haiku-4-5": (1.0, 5.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-opus-4-8": (5.0, 25.0),
+    "gpt-6.2-astra": (8.0, 40.0),
+    "gpt-6.2-sol": (2.0, 10.0),
+    "gpt-6.1-sol": (2.0, 10.0),
+    "gpt-6.1-terra": (1.0, 5.0),
+    "gpt-6-astra": (10.0, 50.0),
+    "gpt-6-sol": (2.0, 10.0),
+    "gpt-6-luna": (0.1, 0.5),
+    "gpt-5.6-sol": (4.0, 20.0),
+    "gpt-5.6-terra": (2.0, 12.0),
+    "gpt-5.6-luna": (0.2, 1.2),
+    "gpt-5.5-pro": (30.0, 180.0),
+    "gpt-5.5": (5.0, 30.0),
+    "gpt-5.4-pro": (30.0, 180.0),
+    "gpt-5.4-mini": (0.75, 4.5),
+    "gpt-5.4-nano": (0.2, 1.25),
+    "gpt-5.4": (2.5, 15.0),
+    "gpt-5.2-pro": (21.0, 168.0),
+    "gpt-5.2": (1.75, 14.0),
+    "gpt-5.1": (1.25, 10.0),
+    "gpt-5-pro": (15.0, 120.0),
+    "gpt-5-mini": (0.25, 2.0),
+    "gpt-5-nano": (0.05, 0.4),
+    "gpt-5": (1.25, 10.0),
+    "gpt-4.1-mini": (0.4, 1.6),
+    "gpt-4.1": (2.0, 8.0),
+    "gpt-4o-mini": (0.15, 0.6),
+    "gpt-4o": (2.5, 10.0),
+    "o3-pro": (20.0, 80.0),
+    "o3": (2.0, 8.0),
 }
 # A conservative count: the newer tokenizers split English into about three characters a token.
 CHARS_PER_TOKEN = 3
@@ -33,11 +63,13 @@ LOCAL_ADDRESSES = [
 
 
 def price_of(model):
-    """The model's (input, output) price per million tokens, or None when it is not known here."""
-    for name, price in PRICES_PER_MILLION.items():
-        if model.startswith(name):
-            return price
-    return None
+    """The model's (input, output) price per million tokens, or None when it is not known here.
+    The longest matching name wins, so a mini model never takes its larger sibling's price."""
+    best = ""
+    for name in PRICES_PER_MILLION:
+        if model.startswith(name) and len(name) > len(best):
+            best = name
+    return PRICES_PER_MILLION.get(best)
 
 
 def draft_estimate(plan_items, assignment, review_parsed):

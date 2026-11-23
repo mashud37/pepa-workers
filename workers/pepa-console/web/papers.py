@@ -280,7 +280,7 @@ def library_item(name, context):
         "skip_prep": leaf in context["excluded"]["pepa-prep"],
         "skip_sum": leaf in context["excluded"]["pepa-sum"],
         "skip_cite": leaf in context["excluded"]["pepa-review"],
-        "in_batch": stem in waiting or any(other.startswith(stem + "_") for other in waiting),
+        "in_batch": batches.provider_for(stem, waiting),
         "removed": name not in context["present"],
         "title": facts.get("title") or named["title"],
         "authors": author_line(facts.get("authors") or []) or named["authors"],

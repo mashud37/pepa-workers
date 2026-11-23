@@ -131,7 +131,7 @@
           <td class="paper-lists">{% if row.lists %}{{ row.lists | join(", ") }}{% else %}<span class="none" aria-label="In no list">–</span>{% endif %}</td>
           <td>{% if row.pages is none %}…{% else %}{{ "{:,}".format(row.pages) }}{% endif %}</td>
           <td{% if row.skip_prep %} class="skipped"{% endif %}>{% if row.skip_prep %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared > 1 %}{{ row.prepared }} chapters{% elif row.prepared == 1 %}<span class="done" aria-label="Done">✓</span>{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
-          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.in_batch %}Waiting at Anthropic{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
+          <td{% if row.skip_sum %} class="skipped"{% endif %}>{% if row.skip_sum %}<span class="chip">Skipped</span> {% endif %}{% if row.in_batch %}Waiting at {{ row.in_batch }}{% elif row.prepared and row.summarised == row.prepared %}<span class="done" aria-label="Done">✓</span>{% elif row.summarised %}{{ row.summarised }} of {{ row.prepared }}{% else %}<span class="none" aria-label="Not yet">–</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

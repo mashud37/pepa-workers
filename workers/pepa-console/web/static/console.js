@@ -468,7 +468,7 @@ function describeEstimate(app, data, options) {
   text += `, ${roughTime(data.seconds[mode])}`;
   const limit = data.cost[mode];
   if (limit === null || limit === undefined) {
-    return {text: text + ".", papers: data.papers, ask: `${words.ask} ${count}`, cost: 0, limit: null};
+    return {text: text + "; the price of this model is not known here.", papers: data.papers, ask: `${words.ask} ${count}`, cost: 0, limit: null};
   }
   text += `, about $${limit.toFixed(2)} at list price`;
   return {text: text + ".", papers: data.papers, ask: `${words.ask} ${count}`, cost: limit, limit: limit};
@@ -1288,11 +1288,11 @@ async function keepRegionFresh(region) {
 }
 
 
-// ---- A run's cost after a change of model ----
+// ---- A run's cost after a change of model or setting ----
 
 document.addEventListener("change", function (event) {
   const field = event.target;
-  if (!field.name || !field.name.startsWith("run_model|") || field.closest("#run-dialog")) {
+  if (!field.name || !field.closest(".run-models, .run-settings") || field.closest("#run-dialog")) {
     return;
   }
   refreshCost(field.form);
@@ -1304,7 +1304,7 @@ async function refreshCost(form) {
     return;
   }
   const address = new URL(window.location.href);
-  for (const field of form.querySelectorAll('[name^="run_model|"]')) {
+  for (const field of form.querySelectorAll(".run-models [name], .run-settings [name]")) {
     address.searchParams.set(field.name, field.value);
   }
   cost.textContent = "Working out the cost…";

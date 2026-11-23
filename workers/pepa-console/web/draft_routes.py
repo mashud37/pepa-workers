@@ -4,7 +4,7 @@ Each paid step shows its cost first.
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from werkzeug.utils import secure_filename
 
-from web import drafting, jobs, models, word_export
+from web import drafting, jobs, models, options, word_export
 
 bp = Blueprint("draft", __name__)
 WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -146,16 +146,23 @@ def structures_page():
 @bp.route("/draft/patterns")
 def patterns_new():
     try:
-        estimate = drafting.patterns_estimate(models.run_model_environment("pepa-plan", request.args))
+        environment = models.run_model_environment("pepa-plan", request.args) | options.asked_environment("pepa-plan", request.args)
+        estimate = drafting.patterns_estimate(environment)
     except ValueError as error:
         estimate = {"no_reply": str(error)}
-    return render_template("draft_patterns.html", estimate=estimate, run_models=models.run_model_fields("pepa-plan", request.args))
+    return render_template(
+        "draft_patterns.html",
+        estimate=estimate,
+        run_models=models.run_model_fields("pepa-plan", request.args),
+        settings=options.asked_view("pepa-plan", request.args),
+    )
 
 
 @bp.route("/draft/patterns", methods=["POST"])
 def patterns_run():
     try:
-        environment = models.run_model_environment("pepa-plan", request.form)
+        environment = models.run_model_environment("pepa-plan", request.form) | options.asked_environment("pepa-plan", request.form)
+        options.save_choices("pepa-plan", request.form)
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("draft.patterns_new", **request.form))

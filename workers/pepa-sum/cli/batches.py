@@ -1,4 +1,4 @@
-"""Keep each submitted Message Batch as a ticket on disk, and write its papers once it ends.
+"""Keep each batch sent to Anthropic or OpenAI as a ticket on disk, and write its papers once it ends.
 The `batches` command and the console's Library check these tickets.
 """
 import json
@@ -48,8 +48,8 @@ def load_tickets():
     return tickets
 
 
-def new_ticket(batch_ids, plans, out_dir, request_count):
-    """Record a batch just sent, with the plan that turns its answers back into each paper's documents."""
+def new_ticket(batch_ids, plans, out_dir, request_count, provider):
+    """Record a batch just sent, who answers it, and the plan that turns its answers back into each paper's documents."""
     stored_plans = []
     for plan in plans:
         stored_plans.append(dict(plan, pdf=str(plan["pdf"])))
@@ -57,7 +57,9 @@ def new_ticket(batch_ids, plans, out_dir, request_count):
         "id": batch_ids[0],
         "batches": batch_ids,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "model": config.load('ANTHROPIC_MODEL'),
+        "model": config.model_name(),
+        "provider": provider,
+        "address": config.load('LLM_BASE_URL') if provider == "OpenAI" else "",
         "out_dir": str(out_dir),
         "papers": len(plans),
         "requests": request_count,
@@ -80,16 +82,52 @@ def pending_names():
     return names
 
 
+# ---- Asking the provider ----
+
+def provider_of(ticket):
+    """Who answers this ticket's batches; tickets written before OpenAI batches were all sent to Anthropic."""
+    return ticket.get("provider", "Anthropic")
+
+
+def batch_status(ticket, batch_id):
+    if provider_of(ticket) == "OpenAI":
+        from backends import openai_client
+        return openai_client.batch_status(ticket["address"], batch_id)
+    from backends import anthropic_client
+    return anthropic_client.batch_status(batch_id)
+
+
+def collect_batch(ticket, batch_id):
+    if provider_of(ticket) == "OpenAI":
+        from backends import openai_client
+        return openai_client.collect_batch(ticket["address"], batch_id)
+    from backends import anthropic_client
+    return anthropic_client.collect_batch(batch_id)
+
+
+def cancel_batch(ticket, batch_id):
+    if provider_of(ticket) == "OpenAI":
+        from backends import openai_client
+        openai_client.cancel_batch(ticket["address"], batch_id)
+        return
+    from backends import anthropic_client
+    anthropic_client.cancel_batch(batch_id)
+
+
+def providers_waiting(tickets):
+    """The providers these tickets wait on, in words, such as "Anthropic and OpenAI"."""
+    names = sorted({provider_of(ticket) for ticket in tickets})
+    return " and ".join(names)
+
+
 # ---- Checking and collecting ----
 
 def refresh(ticket):
-    """The ticket with its batches' latest counts from Anthropic, and its papers written once every batch has ended."""
-    from backends import anthropic_client
-
+    """The ticket with its batches' latest counts from its provider, and its papers written once every batch has ended."""
     counts = {name: 0 for name in COUNT_NAMES}
     ended = True
     for batch_id in ticket["batches"]:
-        status = anthropic_client.batch_status(batch_id)
+        status = batch_status(ticket, batch_id)
         for name in COUNT_NAMES:
             counts[name] += status["counts"][name]
         if status["state"] != "ended":
@@ -107,13 +145,12 @@ def collect(ticket):
     Returns:
         dict with the ticket's new "state", when it was "collected", and its "result", papers done and failed.
     """
-    from backends import anthropic_client
     from cli import summarize
 
     answers = {"results": {}, "truncated": set()}
     problems = Counter()
     for batch_id in ticket["batches"]:
-        collected = anthropic_client.collect_batch(batch_id)
+        collected = collect_batch(ticket, batch_id)
         answers["results"].update(collected["results"])
         answers["truncated"] |= collected["truncated"]
         problems.update(collected["problems"])
@@ -134,7 +171,7 @@ def main_problem(problems):
 
 
 def answered_share(ticket):
-    """How much of a ticket's work Anthropic has answered, as a whole percentage."""
+    """How much of a ticket's work its provider has answered, as a whole percentage."""
     answered = ticket["requests"] - ticket["counts"]["processing"]
     return round(100 * answered / max(1, ticket["requests"]))
 
@@ -162,10 +199,10 @@ def wait():
     """
     waiting = [ticket for ticket in load_tickets() if ticket["state"] == "open"]
     if not waiting:
-        ui.info("No batch is waiting at Anthropic.")
+        ui.info("No batch is waiting.")
         return 0
     papers = sum(ticket["papers"] for ticket in waiting)
-    ui.step(f"Waiting for Anthropic to answer {papers} item(s)")
+    ui.step(f"Waiting for {providers_waiting(waiting)} to answer {papers} item(s)")
     ui.info("Most batches finish within an hour, every batch within 24 hours. Closing the console loses nothing: the Library picks up the wait when it opens.")
     code = 0
     while waiting:
@@ -195,10 +232,9 @@ def run(cancel=None, forget=None, as_json=False, wait_for_all=False):
     if wait_for_all:
         return wait()
     if cancel:
-        from backends import anthropic_client
-
-        for batch_id in json.loads(ticket_path(cancel).read_text(encoding="utf-8"))["batches"]:
-            anthropic_client.cancel_batch(batch_id)
+        cancelled = json.loads(ticket_path(cancel).read_text(encoding="utf-8"))
+        for batch_id in cancelled["batches"]:
+            cancel_batch(cancelled, batch_id)
     if forget:
         ticket_path(forget).unlink(missing_ok=True)
     tickets = []
@@ -219,10 +255,11 @@ def run(cancel=None, forget=None, as_json=False, wait_for_all=False):
             outcome = f"{ticket['result']['done']} written, {ticket['result']['failed']} failed"
         rows.append({
             "Batch": ticket["id"],
+            "Sent to": provider_of(ticket),
             "Sent": ticket["created"],
             "Papers": ticket["papers"],
             "State": ticket["state"],
             "Progress": outcome,
         })
-    ui.table(rows, ["Batch", "Sent", "Papers", "State", "Progress"])
+    ui.table(rows, ["Batch", "Sent to", "Sent", "Papers", "State", "Progress"])
     return 0

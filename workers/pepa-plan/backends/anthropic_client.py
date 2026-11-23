@@ -272,8 +272,9 @@ def _poll_until_ended(client, batch_id, poll, on_progress):
     try:
         while True:
             status = client.messages.batches.retrieve(batch_id)
+            counts = status.request_counts
             if on_progress:
-                on_progress(status)
+                on_progress({"state": status.processing_status, "succeeded": counts.succeeded, "errored": counts.errored, "processing": counts.processing})
             if status.processing_status == "ended":
                 return
             time.sleep(poll)

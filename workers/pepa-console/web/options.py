@@ -148,6 +148,29 @@ def environment_for(app_name):
     return environment
 
 
+def asked_environment(app_name, asked):
+    """The settings a form being filled in asks for, checked, as the variables one job receives.
+
+    Raises:
+        ValueError: a value the setting does not accept.
+    """
+    environment = {}
+    for option in OPTIONS.get(app_name, []):
+        value = asked.get(option["variable"], "").strip()
+        if value:
+            environment[option["variable"]] = checked_value(option, value)
+    return environment
+
+
+def asked_view(app_name, asked):
+    """The settings card with each value taken from a form being filled in, else from the stored choice."""
+    fields = card_view(app_name)
+    for field in fields:
+        if asked.get(field["variable"]):
+            field["value"] = asked[field["variable"]]
+    return fields
+
+
 def card_view(app_name):
     """The settings card on an app's page: each setting with the value chosen, or none for an app without settings."""
     chosen = load_store().get(app_name, {})

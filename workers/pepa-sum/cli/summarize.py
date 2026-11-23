@@ -7,6 +7,7 @@ import time
 from functools import partial
 
 import config
+from backends import llm
 from cli import batches, items, ui
 from cli.progress import _CHECK, _LABEL_W, ProgressSpinner, StepSpinner
 from render import paper_stem
@@ -78,7 +79,7 @@ def run(asked=None):
     ui.info(f"{len(sources)} paper(s) in {in_dir}{subfolders}")
     waiting = len(batches.pending_names())
     if waiting:
-        ui.info(f"{waiting} more are waiting in a batch at Anthropic; {config.COMMAND} batches collects them")
+        ui.info(f"{waiting} more are waiting in a batch; {config.COMMAND} batches collects them")
     ui.info(f"backend: {config.load('BACKEND')}  ·  model: {config.model_name()}  ·  "
             f"paragraph rundown: {config.load('PARA_METHOD')}")
     dropped = _drop_old_chapters(in_dir, out_dir)
@@ -96,7 +97,7 @@ def run(asked=None):
     chosen = _select_mode(len(work), asked.get("mode"))
     _show_plan(len(work), chosen, asked.get("mode"))
     _preflight_cost_check(work, chosen, asked.get("approve_cost"))
-    _reset_usage()
+    llm.reset_usage()
 
     if chosen == "serial":
         code = _run_serial(sources, out_dir, asked.get("force", False), on_existing)
@@ -269,8 +270,8 @@ def _select_mode(n, override=None):
     """Resolve the execution mode. An explicit mode (flag or config) is
     honoured; otherwise `auto` picks the fastest estimate."""
     wanted = (override or config.load('MODE') or "auto").lower()
-    if wanted == "batch" and config.load('BACKEND') != "anthropic":
-        ui.warn("Batch runs only with Claude, so this run picks the fastest other way.")
+    if wanted == "batch" and not llm.batch_provider():
+        ui.warn("This model server takes no batches (Claude and OpenAI do), so this run picks the fastest other way.")
         wanted = "auto"
     if wanted in ("serial", "parallel", "batch"):
         return wanted
@@ -298,7 +299,7 @@ def _estimate(n):
     parallel = max(local_serial / cores + llm_serial / papers_at_once,
                    n / config.est_parallel_pph() * 3600)
     estimates = {"serial": serial, "parallel": parallel}
-    if config.load('BACKEND') == "anthropic":
+    if llm.batch_provider():
         estimates["batch"] = max(config.EST_BATCH_FLOOR_MINUTES * 60, n / config.EST_BATCH_PPH * 3600)
     return estimates
 
@@ -601,7 +602,7 @@ def _run_parallel(work, out_dir, skipped):
     return 1 if errors else 0
 
 
-# ---- Batch mode (Anthropic Message Batches API) ----
+# ---- Batch mode (Anthropic's Message Batches or OpenAI's Batch API) ----
 
 def _summary_request(idx, text, signals, passages):
     """Build one paper's summary request for the batch.
@@ -803,8 +804,6 @@ def _run_batch(work, out_dir, skipped, wait=False):
     import tempfile
     from pathlib import Path
 
-    from backends import anthropic_client
-
     plans_in = _plans(work, out_dir)
     n = len(plans_in)
     if not n:
@@ -831,13 +830,14 @@ def _run_batch(work, out_dir, skipped, wait=False):
             ui.ok(f"{done} processed, {skipped} skipped, {errors} failed")
             return 1 if errors else 0
 
-        ui.step(f"Sending {len(requests)} request(s) to the Message Batches API")
-        batch_ids = anthropic_client.submit_batch(requests)
-        ticket = batches.new_ticket(batch_ids, plans, out_dir, len(requests))
+        provider = llm.batch_provider()
+        ui.step(f"Sending {len(requests)} request(s) to {provider} as a batch")
+        batch_ids = llm.submit_batch(requests)
+        ticket = batches.new_ticket(batch_ids, plans, out_dir, len(requests), provider)
     finally:
         shutil.rmtree(spool, ignore_errors=True)
 
-    ui.ok(f"{ticket['papers']} item(s) sent to Anthropic as a batch, {skipped} skipped, {errors} failed")
+    ui.ok(f"{ticket['papers']} item(s) sent to {provider} as a batch, {skipped} skipped, {errors} failed")
     if wait:
         return max(batches.wait(), 1 if errors else 0)
     ui.info("Most batches finish within an hour, at most 24 hours. The summaries are written when "
@@ -1011,18 +1011,17 @@ def _build_docs(pdf, out_dir, todo, artifacts):
 # ---- Cost reporting and shared helpers ----
 
 def _estimated_cost(n, mode):
-    """The list-price cost of summarising n papers in this mode, or None when the backend has no known price."""
-    if config.load('BACKEND') != "anthropic":
-        return None
+    """The list-price cost of summarising n papers in this mode: nothing for a model on this computer, None when the model has no known price."""
+    if config.model_on_this_computer():
+        return 0.0
     price = config.price_per_mtok()
     if price is None:
         return None
-    from backends.anthropic_client import thinks
-    model = config.load('ANTHROPIC_MODEL')
+    model = config.model_name()
     ratio = config.chars_per_token(model)
     total_in = n * config.PAPER_INPUT_CHARS / ratio
     total_out = n * config.PAPER_OUTPUT_CHARS / ratio
-    if thinks(model):
+    if llm.thinks(model):
         total_out += n * config.PAPER_THINKING_TOKENS
     cost = total_in / 1e6 * price[0] + total_out / 1e6 * price[1]
     if mode == "batch":
@@ -1037,7 +1036,7 @@ def _preflight_cost_check(work, mode, approved, threshold=COST_CONFIRM_THRESHOLD
     cost = _estimated_cost(len(work), mode)
     if not work or cost is None:
         return
-    model = config.load('ANTHROPIC_MODEL')
+    model = config.model_name()
     if approved is not None and cost > approved:
         raise SystemExit(
             f"Stopped before spending: {len(work)} papers would cost about ${cost:.2f}, more than the "
@@ -1053,21 +1052,10 @@ def _preflight_cost_check(work, mode, approved, threshold=COST_CONFIRM_THRESHOLD
         raise SystemExit("Stopped before spending. Approve the cost in the console's Process papers, or run with --approve-cost.")
 
 
-def _reset_usage():
-    """Zero the token tally before a run, so the cost estimate covers only it.
-    Only the anthropic backend reports usage."""
-    if config.load('BACKEND') == "anthropic":
-        from backends import anthropic_client
-        anthropic_client.reset_usage()
-
-
 def _report_cost():
-    """Print an estimated cost from the tokens the API actually reported. Batch
+    """Print an estimated cost from the tokens the provider actually reported. Batch
     tokens are billed at 50%, so they enter the estimate halved."""
-    if config.load('BACKEND') != "anthropic":
-        return
-    from backends import anthropic_client
-    u = anthropic_client.usage_snapshot()
+    u = llm.usage_snapshot()
     if not u["calls"]:
         return
     total_in = u["input"] + u["batch_input"]
@@ -1075,7 +1063,7 @@ def _report_cost():
     tokens = f"{total_in:,} in + {total_out:,} out over {u['calls']} calls"
     price = config.price_per_mtok()
     if price is None:
-        ui.info(f"LLM usage: {tokens} (no price on file for {config.load('ANTHROPIC_MODEL')})")
+        ui.info(f"LLM usage: {tokens} (no price on file for {config.model_name()})")
         return
     p_in, p_out = price
     cost = (u["input"] / 1e6 * p_in + u["output"] / 1e6 * p_out

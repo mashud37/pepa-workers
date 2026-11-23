@@ -58,8 +58,8 @@ PIPELINE_STEPS = [
     {"app": "pepa-review", "command": "biblio", "label": "Look up citations", "needs": "", "estimated": False, "card": False, "ticked": True},
 ]
 
-# The run that waits for batches at Anthropic, started when the Library opens and a batch is still open.
-BATCH_WAIT_STEP = {"app": "pepa-sum", "command": "batches", "label": "Collect summaries from Anthropic", "values": {"--wait": "on"}}
+# The run that waits for batches at Anthropic or OpenAI, started when the Library opens and a batch is still open.
+BATCH_WAIT_STEP = {"app": "pepa-sum", "command": "batches", "label": "Collect summaries from a batch", "values": {"--wait": "on"}}
 
 # The stages that can work on only the papers ticked in the Library.
 ONLY_APPS = [
@@ -249,7 +249,7 @@ def library():
 
 
 def resume_batch_wait():
-    """Start the run that waits for the batches at Anthropic, when one is still open and nothing is running."""
+    """Start the run that waits for the open batches, when one is still open and nothing is running."""
     if batches.waiting_stems() and jobs.running_count() == 0:
         jobs.start_chain([BATCH_WAIT_STEP])
 

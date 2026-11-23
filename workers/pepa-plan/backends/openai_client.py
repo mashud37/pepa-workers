@@ -1,4 +1,5 @@
 """Call any server that accepts OpenAI's chat format, such as DeepSeek, Kimi, Qwen, Ollama or vLLM, through OpenAI's own library."""
+import json
 import os
 import shutil
 import subprocess
@@ -22,11 +23,24 @@ OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v
 # OpenAI's reasoning models count their thinking in the output limit, so they get this much more room.
 OPENAI_REASONING_TOKENS = 16000
 SIGN_IN_SECONDS = 1800
+# OpenAI's models that answer without thinking first; its newer models think, and bill it as output.
+ANSWERS_WITHOUT_THINKING = ("gpt-4",)
+# OpenAI's Batch API: answers within 24 hours at half price, and only at OpenAI's own address.
+BATCH_ENDPOINT = "/v1/chat/completions"
+BATCH_MAX_REQUESTS = 50_000
+BATCH_MAX_BYTES = 180_000_000
+BATCH_ENDED = [
+    "completed",
+    "failed",
+    "expired",
+    "cancelled",
+]
 
 _lock = threading.Lock()
 _clients = {}
 _sign_in = {"token": "", "fetched": 0.0}
 _gate = {"semaphore": None}
+_usage = {}
 
 
 def make_client(connection):
@@ -125,6 +139,7 @@ def _send(client, connection, model, messages, max_tokens):
         raise SystemExit("The model server refused the API key: it may have expired or been revoked. Add a new key and run again.")
     except openai.APIStatusError as error:
         raise SystemExit(f"LLM server error {error.status_code}: {error}")
+    count_usage(model, reply.usage, batch=False)
     choice = reply.choices[0]
     return {
         "text": drop_thinking(choice.message.content or ""),
@@ -158,3 +173,148 @@ def complete(system, prompt, max_tokens, quality=False):
     if reply["truncated"]:
         print("The model stopped at its length limit; the text ends where it stopped.", file=sys.stderr)
     return "\n\n".join(parts)
+
+
+def reasons(model):
+    return not model.startswith(ANSWERS_WITHOUT_THINKING)
+
+
+# ---- Tokens used ----
+
+def count_usage(model, usage, batch):
+    """Add one answer's token counts to this model's totals; a server that reports none adds nothing.
+    `usage` is the reply's usage, as an object from the library or a dict from a batch file."""
+    if usage is None:
+        return
+    if not isinstance(usage, dict):
+        usage = usage.model_dump()
+    prompt_tokens = usage.get("prompt_tokens") or 0
+    completion_tokens = usage.get("completion_tokens") or 0
+    with _lock:
+        totals = _usage.setdefault(model, {"input": 0, "output": 0, "batch_input": 0, "batch_output": 0, "calls": 0})
+        if batch:
+            totals["batch_input"] += prompt_tokens
+            totals["batch_output"] += completion_tokens
+        else:
+            totals["input"] += prompt_tokens
+            totals["output"] += completion_tokens
+        totals["calls"] += 1
+
+
+def usage_snapshot():
+    """Tokens used per model since the last reset, the basis for the run's cost estimate."""
+    with _lock:
+        return {model: dict(totals) for model, totals in _usage.items()}
+
+
+def reset_usage():
+    with _lock:
+        _usage.clear()
+
+
+# ---- Batch ----
+
+def batch_available():
+    """Whether the server in use takes batches: OpenAI's own address does, other servers in its format do not."""
+    base_url = config.get("llm_base_url") or ""
+    return base_url.rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+
+
+def batch_files(requests, connection):
+    """The batch file lines for these requests, grouped per model and under OpenAI's count and size ceilings,
+    since one batch file may name only one model."""
+    files = []
+    by_model = {}
+    for request in requests:
+        by_model.setdefault(request.get("model") or connection["model"], []).append(request)
+    for model, model_requests in by_model.items():
+        lines = []
+        size = 0
+        for request in model_requests:
+            body = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": request["system"]},
+                    {"role": "user", "content": request["prompt"]},
+                ],
+            }
+            body.update(output_limit(connection["base_url"], request["max_tokens"]))
+            line = json.dumps({"custom_id": request["custom_id"], "method": "POST", "url": BATCH_ENDPOINT, "body": body})
+            line_bytes = len(line.encode("utf-8")) + 1
+            if lines and (len(lines) >= BATCH_MAX_REQUESTS or size + line_bytes > BATCH_MAX_BYTES):
+                files.append({"model": model, "lines": lines})
+                lines = []
+                size = 0
+            lines.append(line)
+            size += line_bytes
+        files.append({"model": model, "lines": lines})
+    return files
+
+
+def wait_for_batch(client, batch_id, on_progress):
+    """Check the batch every poll interval until it ends and return it; on Ctrl-C ask OpenAI to stop it, then stop."""
+    poll = config.load()["batch_poll_seconds"]
+    try:
+        while True:
+            batch = client.batches.retrieve(batch_id)
+            counts = batch.request_counts
+            total = counts.total if counts else 0
+            completed = counts.completed if counts else 0
+            failed = counts.failed if counts else 0
+            if on_progress:
+                on_progress({"state": batch.status, "succeeded": completed, "errored": failed, "processing": max(0, total - completed - failed)})
+            if batch.status in BATCH_ENDED:
+                return batch
+            time.sleep(poll)
+    except KeyboardInterrupt:
+        try:
+            client.batches.cancel(batch_id)
+        except openai.OpenAIError:
+            pass
+        raise
+
+
+def batch_answers(client, batch, model):
+    """The text of every request the ended batch answered, by its custom id; refusals and failures are left out."""
+    answers = {}
+    if not batch.output_file_id:
+        return answers
+    for line in client.files.content(batch.output_file_id).text.splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        response = row.get("response") or {}
+        if response.get("status_code") != 200:
+            continue
+        body = response["body"]
+        count_usage(model, body.get("usage"), batch=True)
+        message = body["choices"][0]["message"]
+        if message.get("refusal"):
+            continue
+        answers[row["custom_id"]] = drop_thinking(message.get("content") or "")
+    return answers
+
+
+def run_batch(requests, on_progress=None, on_created=None):
+    """Run many calls through OpenAI's Batch API and wait for the answers, like the Claude batch.
+
+    Args:
+        requests: list of {custom_id, system, prompt, max_tokens, model}.
+        on_progress: called each check with {state, succeeded, errored, processing}.
+        on_created: called with each batch id as soon as it is sent, so paid work can be recovered.
+
+    Returns:
+        dict mapping custom_id to the answer, for every request answered; a missing id failed.
+    """
+    connection = config.llm_connection()
+    client = make_client(connection)
+    answers = {}
+    for batch_file in batch_files(requests, connection):
+        content = ("\n".join(batch_file["lines"]) + "\n").encode("utf-8")
+        uploaded = client.files.create(file=("batch.jsonl", content), purpose="batch")
+        batch = client.batches.create(input_file_id=uploaded.id, endpoint=BATCH_ENDPOINT, completion_window="24h")
+        if on_created:
+            on_created(batch.id)
+        ended = wait_for_batch(client, batch.id, on_progress)
+        answers.update(batch_answers(client, ended, batch_file["model"]))
+    return answers

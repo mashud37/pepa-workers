@@ -760,5 +760,5 @@ body.busy .buddy .ink rect { animation: write 1.4s steps(1, end) infinite; anima
 
 /* A run's own settings, such as its model, above the buttons that start it. */
 .run-form { display: grid; gap: 16px; }
-.run-models { display: grid; gap: 12px; max-width: 480px; }
-.run-models:empty { display: none; }
+.run-models, .run-settings { display: grid; gap: 12px; max-width: 480px; }
+.run-models:empty, .run-settings:empty { display: none; }

@@ -2,7 +2,7 @@
 The console shows these estimates before every paid step.
 """
 import config
-from backends.anthropic_client import thinks
+from backends import llm
 
 # A conservative count: the newer tokenizers split English into about three characters a token.
 CHARS_PER_TOKEN = 3
@@ -16,7 +16,7 @@ LOCAL_ADDRESSES = [
 
 def thinking_tokens(model):
     """The output tokens one call to this model is expected to spend thinking."""
-    if thinks(model):
+    if llm.thinks(model):
         return THINKING_TOKENS_PER_CALL
     return 0
 

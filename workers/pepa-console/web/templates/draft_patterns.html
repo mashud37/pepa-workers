@@ -16,6 +16,7 @@
   <form class="run-form" method="post">
     <input type="hidden" name="token" value="{{ token }}">
     <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
+    <div class="run-settings">{% for field in settings %}{% include "_setting.html" %}{% endfor %}</div>
     <div class="form-actions">
       <a class="button text" href="{{ url_for('draft.structures_page') }}">Cancel</a>
       <button class="filled"{% if not priced %} disabled{% endif %}>Learn the structures</button>

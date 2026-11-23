@@ -8,7 +8,7 @@ import statistics
 from datetime import datetime, timezone
 
 import config
-from backends import anthropic_client, llm, prompt
+from backends import llm, prompt
 from cli import items, ui
 from corpus import join
 from skeleton import build
@@ -31,7 +31,7 @@ def build_blueprints(skeletons=None, sequences=None):
     items.stage("Learning how each part usually runs")
     items.announce("total", total)
 
-    anthropic_client.reset_usage()
+    llm.reset_usage()
     blueprints, done = {}, 0
     for sk, major in plan:
         blueprints[sk["id"]] = {}

@@ -22,11 +22,24 @@ OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v
 # OpenAI's reasoning models count their thinking in the output limit, so they get this much more room.
 OPENAI_REASONING_TOKENS = 16000
 SIGN_IN_SECONDS = 1800
+# OpenAI's models that answer without thinking first; its newer models think, and bill it as output.
+ANSWERS_WITHOUT_THINKING = ("gpt-4",)
+# OpenAI's Batch API: answers within 24 hours at half price, and only at OpenAI's own address.
+BATCH_ENDPOINT = "/v1/chat/completions"
+BATCH_MAX_REQUESTS = 50_000
+BATCH_MAX_BYTES = 180_000_000
+BATCH_ENDED = [
+    "completed",
+    "failed",
+    "expired",
+    "cancelled",
+]
 
 _lock = threading.Lock()
 _clients = {}
 _sign_in = {"token": "", "fetched": 0.0}
 _gate = {"semaphore": None}
+_usage = {"input": 0, "output": 0, "calls": 0, "batch_input": 0, "batch_output": 0}
 
 
 def make_client(connection):
@@ -89,6 +102,10 @@ def ollama_window(connection):
     return None
 
 
+def reasons(model):
+    return not model.startswith(ANSWERS_WITHOUT_THINKING)
+
+
 def output_limit(base_url, max_tokens):
     """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens."""
     if base_url.rstrip("/") == OPENAI_ADDRESS:
@@ -149,8 +166,180 @@ def complete(system, prompt, max_tokens):
         raise SystemExit("The model server refused the API key: it may have expired or been revoked. Add a new key and run again.")
     except openai.APIStatusError as error:
         raise SystemExit(f"LLM server error {error.status_code}: {error}")
+    count_usage(reply.usage, batch=False)
     choice = reply.choices[0]
     return {
         "text": drop_thinking(choice.message.content or ""),
         "truncated": choice.finish_reason == "length",
     }
+
+
+# ---- Tokens used ----
+
+def count_usage(usage, batch):
+    """Add one answer's token counts to the run's totals; a server that reports none adds nothing.
+    `usage` is the reply's usage, as an object from the library or a dict from a batch file."""
+    if usage is None:
+        return
+    if not isinstance(usage, dict):
+        usage = usage.model_dump()
+    prompt_tokens = usage.get("prompt_tokens") or 0
+    completion_tokens = usage.get("completion_tokens") or 0
+    with _lock:
+        if batch:
+            _usage["batch_input"] += prompt_tokens
+            _usage["batch_output"] += completion_tokens
+        else:
+            _usage["input"] += prompt_tokens
+            _usage["output"] += completion_tokens
+        _usage["calls"] += 1
+
+
+def usage_snapshot():
+    with _lock:
+        return dict(_usage)
+
+
+def reset_usage():
+    with _lock:
+        _usage.update(input=0, output=0, calls=0, batch_input=0, batch_output=0)
+
+
+# ---- Batch ----
+
+def batch_available(base_url):
+    """Whether this server takes batches: OpenAI's own address does, other servers in its format do not."""
+    return base_url.rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+
+
+def batch_line(request, connection):
+    """One request as a line of the batch file, in the same chat format complete() sends."""
+    body = {
+        "model": connection["model"],
+        "messages": [
+            {"role": "system", "content": request["system"]},
+            {"role": "user", "content": request["prompt"]},
+        ],
+    }
+    body.update(output_limit(connection["base_url"], request["max_tokens"]))
+    line = {"custom_id": request["custom_id"], "method": "POST", "url": BATCH_ENDPOINT, "body": body}
+    return json.dumps(line)
+
+
+def split_lines(lines):
+    """Group batch lines into files under both OpenAI's request count and file size ceilings."""
+    groups = []
+    group = []
+    size = 0
+    for line in lines:
+        line_bytes = len(line.encode("utf-8")) + 1
+        if group and (len(group) >= BATCH_MAX_REQUESTS or size + line_bytes > BATCH_MAX_BYTES):
+            groups.append(group)
+            group = []
+            size = 0
+        group.append(line)
+        size += line_bytes
+    if group:
+        groups.append(group)
+    return groups
+
+
+def submit_batch(requests):
+    """Upload many requests as batch files and start a batch for each, returning at once.
+
+    Args:
+        requests: list of {custom_id, system, prompt, max_tokens}.
+
+    Returns:
+        The ids of the batches sent; a very large set is split into several.
+    """
+    connection = config.llm_connection()
+    client = make_client(connection)
+    lines = [batch_line(request, connection) for request in requests]
+    batch_ids = []
+    for group in split_lines(lines):
+        content = ("\n".join(group) + "\n").encode("utf-8")
+        uploaded = client.files.create(file=("batch.jsonl", content), purpose="batch")
+        batch = client.batches.create(input_file_id=uploaded.id, endpoint=BATCH_ENDPOINT, completion_window="24h")
+        batch_ids.append(batch.id)
+    return batch_ids
+
+
+def batch_client(base_url):
+    """The client a batch sent to this address is checked and collected with, using the key set now."""
+    return make_client({"base_url": base_url, "api_key": config.load("LLM_API_KEY")})
+
+
+def batch_status(base_url, batch_id):
+    """Where one batch stands, in the same shape as a Claude batch: its `state` (in_progress or ended) and its request `counts`."""
+    batch = batch_client(base_url).batches.retrieve(batch_id)
+    counts = batch.request_counts
+    total = counts.total if counts else 0
+    completed = counts.completed if counts else 0
+    failed = counts.failed if counts else 0
+    unanswered = max(0, total - completed - failed)
+    ended = batch.status in BATCH_ENDED
+    return {
+        "state": "ended" if ended else "in_progress",
+        "counts": {
+            "processing": 0 if ended else unanswered,
+            "succeeded": completed,
+            "errored": failed,
+            "canceled": unanswered if batch.status == "cancelled" else 0,
+            "expired": unanswered if batch.status == "expired" else 0,
+        },
+    }
+
+
+def cancel_batch(base_url, batch_id):
+    """Ask OpenAI to stop a batch; requests already answered stay collectable."""
+    batch_client(base_url).batches.cancel(batch_id)
+
+
+def read_file_rows(client, file_id):
+    """The rows of one of a batch's result files, or none when the batch has no such file."""
+    if not file_id:
+        return []
+    rows = []
+    for line in client.files.content(file_id).text.splitlines():
+        if line.strip():
+            rows.append(json.loads(line))
+    return rows
+
+
+def unanswered_reason(row):
+    """Why OpenAI did not answer one request, from its row in the result or error file."""
+    error = row.get("error") or {}
+    if error.get("message"):
+        return f"OpenAI did not answer: {error['message']}"
+    body = (row.get("response") or {}).get("body") or {}
+    body_error = body.get("error") or {}
+    return f"OpenAI refused the request: {body_error.get('message', 'no reason given')}"
+
+
+def collect_batch(base_url, batch_id):
+    """The ended batch's answered `results`, the `truncated` ids cut off at the output limit, and the `problems`, one reason per request not answered."""
+    client = batch_client(base_url)
+    batch = client.batches.retrieve(batch_id)
+    results = {}
+    truncated = set()
+    problems = []
+    if batch.errors and batch.errors.data:
+        for error in batch.errors.data:
+            problems.append(f"OpenAI refused the batch file: {error.message}")
+    rows = read_file_rows(client, batch.output_file_id) + read_file_rows(client, batch.error_file_id)
+    for row in rows:
+        response = row.get("response") or {}
+        if response.get("status_code") != 200:
+            problems.append(unanswered_reason(row))
+            continue
+        body = response["body"]
+        count_usage(body.get("usage"), batch=True)
+        message = body["choices"][0]["message"]
+        if message.get("refusal"):
+            problems.append("the model declined to answer")
+            continue
+        results[row["custom_id"]] = drop_thinking(message.get("content") or "")
+        if body["choices"][0].get("finish_reason") == "length":
+            truncated.add(row["custom_id"])
+    return {"results": results, "truncated": truncated, "problems": problems}

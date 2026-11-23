@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 import config
-from backends import anthropic_client, llm, prompt
+from backends import llm, prompt
 from cli import costs, items, ui
 from cli.progress import StepSpinner
 from corpus.load import paper_count, para_files
@@ -40,7 +40,7 @@ def build(limit=None, sample=None, mode=None, approved=None):
     if not parsed and not known:
         raise SystemExit("No paragraphs parsed from the corpus para_ files.")
 
-    anthropic_client.reset_usage()
+    llm.reset_usage()
     chosen = _select_mode(len(parsed), mode)
     new_sequences = []
     if parsed:
@@ -144,8 +144,9 @@ def print_estimate(limit=None, sample=None, mode=None, more=0):
 
 def _select_mode(n, override=None):
     wanted = (override or config.load()["mode"] or "auto").lower()
-    if wanted == "batch" and config.load()["backend"] != "anthropic":
-        raise SystemExit("Batch mode requires the anthropic backend.")
+    if wanted == "batch" and not llm.batch_provider():
+        ui.warn("This model server takes no batches (Claude and OpenAI do), so this run picks the fastest other way.")
+        wanted = "auto"
     if wanted in ("serial", "parallel", "batch"):
         return wanted
     if wanted != "auto":
@@ -159,12 +160,12 @@ def _select_mode(n, override=None):
 def _estimate(n):
     """Rough wall-clock seconds for each mode at this volume. Batch carries a
     latency floor but very high throughput once running, so it overtakes parallel
-    on large volumes (and is also billed at ~50%). Batch needs the anthropic backend."""
+    on large volumes (and is also billed at ~50%). Batch needs Claude or OpenAI's own address."""
     serial = n * config.EST_LABEL_SECONDS
     concurrency = config.load()["concurrency"]
     parallel = max(serial / concurrency, n / config.EST_PARALLEL_PPH * 3600)
     estimates = {"serial": serial, "parallel": parallel}
-    if config.load()["backend"] == "anthropic":
+    if llm.batch_provider():
         estimates["batch"] = max(config.EST_BATCH_FLOOR_MINUTES * 60, n / config.EST_BATCH_PPH * 3600)
     return estimates
 
@@ -186,8 +187,6 @@ def _show_plan(n, chosen, override):
 
 def run_cost(sentence_counts, chosen):
     """List-price dollars for labelling papers with these sentence counts and the one synthesis call, or None without a price."""
-    if config.load()["backend"] != "anthropic":
-        return None
     names = config.model_names()
     fast = config.price_per_mtok(names["fast"])
     quality = config.price_per_mtok(names["quality"])
@@ -210,7 +209,7 @@ def blueprint_cost():
     """List-price dollars for the most the blueprint calls after a new library can spend, or None without a price."""
     model = config.model_names()["quality"]
     quality = config.price_per_mtok(model)
-    if config.load()["backend"] != "anthropic" or quality is None:
+    if quality is None:
         return None
     output_tokens = BLUEPRINT_OUTPUT_TOKENS + costs.thinking_tokens(model)
     one_call = BLUEPRINT_INPUT_TOKENS / 1e6 * quality[0] + output_tokens / 1e6 * quality[1]
@@ -283,7 +282,7 @@ def _label_parallel(parsed):
 
 
 def _label_batch(parsed):
-    model = config.load()["anthropic_model"]
+    model = config.model_names()["fast"]
     requests, meta = [], {}
     for idx, (base, sentences) in enumerate(parsed):
         built = moves.request(sentences)
@@ -298,9 +297,9 @@ def _label_batch(parsed):
         })
         meta[cid] = (base, len(sentences))
 
-    ui.step(f"Submitting {len(requests)} request(s) to the Message Batches API")
+    ui.step(f"Sending {len(requests)} request(s) to {llm.batch_provider()} as a batch")
     ui.info("most batches finish within ~1h (max 24h)  ·  Ctrl-C cancels the batch")
-    results = anthropic_client.run_batch(
+    results = llm.run_batch(
         requests, on_progress=_batch_progress, on_created=_batch_created)
 
     sequences, missing = [], 0
@@ -316,14 +315,13 @@ def _label_batch(parsed):
 
 
 def _batch_created(batch_id):
-    ui.info(f"batch id: {batch_id}  ·  results retrievable from the API for 29 "
-            "days, keep this id to recover after any crash")
+    ui.info(f"batch id: {batch_id}  ·  the answers stay with the provider for about a month; "
+            "keep this id to recover them after any crash")
 
 
 def _batch_progress(status):
-    c = status.request_counts
-    ui.info(f"batch {status.processing_status}: {c.succeeded} ok · "
-            f"{c.errored} err · {c.processing} processing")
+    ui.info(f"batch {status['state']}: {status['succeeded']} ok · "
+            f"{status['errored']} err · {status['processing']} processing")
 
 
 # ---- Synthesis ----
@@ -418,7 +416,7 @@ def _parse_skeletons(raw):
 
 
 def _report_cost():
-    snap = anthropic_client.usage_snapshot()
+    snap = llm.usage_snapshot()
     if not snap:
         return
     total_in = total_out = total_calls = 0
