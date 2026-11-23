@@ -23,6 +23,6 @@ methods, arguments, key conclusions, and discussion items.
 
 **clean** lists summaries that failed, so they can be redone.
 
-In batch mode, at about half the price, the papers go to Anthropic as one batch and the run ends.
-**batches** writes the summaries once Anthropic has answered, which can take up to a day; on
+In batch mode, at about half the price, the papers go to Anthropic or OpenAI as one batch and the run ends.
+**batches** writes the summaries once the provider has answered, which can take up to a day; on
 **Library** this happens by itself.

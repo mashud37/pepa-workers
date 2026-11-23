@@ -12,8 +12,8 @@ choose one of three providers: Anthropic (Claude), OpenAI, or a model running on
 pepa-review and pepa-plan use two models: one for the many short steps, such as labelling every
 paragraph, and one for the writing.
 
-Batch mode, which halves the price of a large run, uses Anthropic's batch service and runs only
-with Claude.
+Batch mode halves the price of a large run. It works with Claude and with OpenAI; a model on
+another server runs without it.
 
 ## A model on this computer
 

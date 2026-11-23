@@ -2,6 +2,7 @@
 The console's Find by document page reads each run's file.
 """
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +18,12 @@ CHARS_PER_TOKEN = 3
 PRICE_PER_MILLION = {
     "gemini/gemini-embedding-001": 0.15,
 }
+OPENAI_PRICE_PER_MILLION = {
+    "text-embedding-3-small": 0.02,
+    "text-embedding-3-large": 0.13,
+    "text-embedding-ada-002": 0.10,
+}
+OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v1")
 LOCAL_PROVIDERS = [
     "ollama",
 ]
@@ -45,6 +52,9 @@ def estimate(pieces):
         dollars = 0.0
     elif model in PRICE_PER_MILLION:
         dollars = tokens * PRICE_PER_MILLION[model] / 1_000_000
+    on_openai = (config.setting("embed_base_url") or "").rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+    if on_openai and embed["model"] in OPENAI_PRICE_PER_MILLION:
+        dollars = tokens * OPENAI_PRICE_PER_MILLION[embed["model"]] / 1_000_000
     return {"pieces": len(pieces), "tokens": tokens, "model": model, "dollars": dollars}
 
 
