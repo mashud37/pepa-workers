@@ -461,7 +461,7 @@ function describeEstimate(app, data, options) {
     mode = data.auto;
   }
   const count = `${data.papers.toLocaleString()} item${data.papers === 1 ? "" : "s"}`;
-  let text = `${count} ${words.line} with ${data.model}`;
+  let text = `${count} ${words.line}`;
   if (data.more > 0) {
     text += ` (${data.more.toLocaleString()} of them ${words.first} first)`;
   }
@@ -1313,6 +1313,8 @@ async function refreshCost(form) {
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     const fresh = page.querySelector("[data-cost]");
     cost.textContent = fresh ? fresh.textContent : "The cost could not be worked out for this model.";
+    const freshButton = page.querySelector(".form-actions button.filled");
+    form.querySelector(".form-actions button.filled").disabled = !freshButton || freshButton.disabled;
     history.replaceState(history.state, "", address.href);
   } catch (error) {
     cost.textContent = "The console did not answer, so the cost for this model is not known.";

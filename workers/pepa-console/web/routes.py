@@ -358,7 +358,10 @@ def library_run():
         if step["estimated"]:
             step["values"] = {"--approve-cost": request.form.get(f"limit {step['app']}", ""), "--wait": "on"}
         if step["needs"] == "generation":
-            step["environment"] = models.run_model_environment(step["app"], request.form)
+            try:
+                step["environment"] = models.run_model_environment(step["app"], request.form)
+            except ValueError as error:
+                return jsonify({"error": f"{step['label']}: {error}"}), 400
         if request.form.get(f"again {step['app']}") == "redo":
             step["values"] = {**step.get("values", {}), "--force": "on"}
         if step["command"] == "biblio":

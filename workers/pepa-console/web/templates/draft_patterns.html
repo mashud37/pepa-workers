@@ -11,18 +11,15 @@
 <div class="card start">
   <p class="title">Learn how papers in your library are built</p>
   <p class="supporting">pepa-plan reads your summarised papers and notes what each paragraph does, such as setting out a gap or describing a method. It then finds the shapes the papers share and how each part usually unfolds. Papers it has read before are not read again.</p>
-  {% if estimate and not estimate.no_reply %}
-  <p class="supporting" data-cost>{{ estimate.words }}</p>
+  {% set priced = estimate and not estimate.no_reply %}
+  <p class="supporting" data-cost>{% if priced %}{{ estimate.words }}{% else %}The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}{% endif %}</p>
   <form class="run-form" method="post">
     <input type="hidden" name="token" value="{{ token }}">
     <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
     <div class="form-actions">
       <a class="button text" href="{{ url_for('draft.structures_page') }}">Cancel</a>
-      <button class="filled">Learn the structures</button>
+      <button class="filled"{% if not priced %} disabled{% endif %}>Learn the structures</button>
     </div>
   </form>
-  {% else %}
-  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
-  {% endif %}
 </div>
 {% endblock %}

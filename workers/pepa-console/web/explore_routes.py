@@ -127,7 +127,10 @@ def map_page():
 def map_new():
     list_name = wanted_list()
     flags = ["--list", str(lists.list_path(list_name))] if list_name else []
-    estimate = estimates.estimate("pepa-review", "map", flags, models.run_model_environment("pepa-review", request.args))
+    try:
+        estimate = estimates.estimate("pepa-review", "map", flags, models.run_model_environment("pepa-review", request.args))
+    except ValueError as error:
+        estimate = {"no_reply": str(error)}
     return render_template("map_new.html", list_name=list_name, estimate=estimate, run_models=models.run_model_fields("pepa-review", request.args))
 
 
@@ -172,11 +175,15 @@ def theme_detail_new():
     if not found["theme"]["can_detail"]:
         abort(404)
     flags = ["--map", found["map"]["file"], "--thread", str(found["theme"]["id"])]
+    try:
+        estimate = estimates.estimate("pepa-review", "threadmap", flags, models.run_model_environment("pepa-review", request.args))
+    except ValueError as error:
+        estimate = {"no_reply": str(error)}
     return render_template(
         "map_new.html",
         field_map=found["map"],
         theme=found["theme"],
-        estimate=estimates.estimate("pepa-review", "threadmap", flags, models.run_model_environment("pepa-review", request.args)),
+        estimate=estimate,
         run_models=models.run_model_fields("pepa-review", request.args),
     )
 
@@ -201,7 +208,10 @@ def ask_page():
     estimate = None
     if not missing:
         flags = ["--list", str(lists.list_path(list_name))] if list_name else []
-        estimate = estimates.estimate("pepa-review", "ask", flags, models.run_model_environment("pepa-review", request.args))
+        try:
+            estimate = estimates.estimate("pepa-review", "ask", flags, models.run_model_environment("pepa-review", request.args))
+        except ValueError as error:
+            estimate = {"no_reply": str(error)}
     return render_template(
         "ask.html",
         list_name=list_name,
@@ -318,7 +328,13 @@ def review_new():
     list_name = wanted_list()
     structure = request.args.get("structure", "")
     try:
-        estimate = reviews.review_estimate(path, list_name, structure, models.run_model_environment("pepa-review", request.args))
+        environment = models.run_model_environment("pepa-review", request.args)
+    except ValueError as error:
+        environment = None
+        estimate = {"no_reply": str(error)}
+    try:
+        if environment is not None:
+            estimate = reviews.review_estimate(path, list_name, structure, environment)
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("explore.reviews_page", list=list_name))

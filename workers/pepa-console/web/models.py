@@ -324,34 +324,54 @@ def list_models(app_name, route, base_url, typed_key):
 
 # ---- One run's own model ----
 
-def run_route(app_name):
-    """The provider an app writes with: its own choice, else the one for every worker, else Claude."""
-    return chosen_for(app_name, load_store())["route"] or "claude"
+def saved_address(store):
+    """The address of the server on this computer saved on the Models page, or "" when none is."""
+    for chosen in store["generation"].values():
+        if chosen["route"] == "computer" and chosen["base_url"]:
+            return chosen["base_url"]
+    return ""
+
+
+def offered_models(app_name):
+    """Every model one run of this app can use, as {"provider|model": words}: Claude's with an Anthropic key,
+    the OpenAI key's own models, and the models of a server on this computer."""
+    offered = {}
+    if has_key(app_name, KEY_FOR_ROUTE["claude"]):
+        for model in CLAUDE_MODELS:
+            offered["claude|" + model["value"]] = f"{model['label']} · {model['detail']}"
+    if has_key(app_name, KEY_FOR_ROUTE["openai"]):
+        try:
+            for model_name in list_models(app_name, "openai", "", ""):
+                offered["openai|" + model_name] = "OpenAI " + model_name
+        except ValueError:
+            pass
+    address = saved_address(load_store())
+    if address:
+        try:
+            for model_name in list_models(app_name, "computer", address, ""):
+                offered["computer|" + model_name] = "This computer: " + model_name
+        except ValueError:
+            pass
+    return offered
 
 
 def run_model_fields(app_name, asked):
     """The model settings a run form shows for this app, one per slot, each set to what was asked for or else the Models page's choice."""
     chosen = chosen_for(app_name, load_store())
-    route = run_route(app_name)
-    offered = {}
-    if route == "claude":
-        for model in CLAUDE_MODELS:
-            offered[model["value"]] = f"{model['label']} · {model['detail']}"
-    else:
-        try:
-            for model_name in list_models(app_name, route, chosen["base_url"], ""):
-                offered[model_name] = model_name
-        except ValueError:
-            offered = {}
+    route = chosen["route"] or "claude"
+    offered = offered_models(app_name)
     fields = []
     for slot in GENERATION[app_name]["slots"]:
         saved = chosen[slot["setting"]] or chosen["model"]
         if route == "claude" and not chosen[slot["setting"]]:
             saved = slot["default"]
-        name = RUN_FIELD_PREFIX + slot["setting"]
+        saved = route + "|" + saved
         choices = dict(offered)
+        if saved not in choices and offered:
+            saved = list(offered)[0]
         if saved not in choices:
-            choices[saved] = saved
+            choices[saved] = saved.partition("|")[2]
+        name = RUN_FIELD_PREFIX + slot["setting"]
         fields.append({
             "variable": name,
             "label": slot["label"],
@@ -363,17 +383,28 @@ def run_model_fields(app_name, asked):
 
 
 def run_model_environment(app_name, asked):
-    """The variables that give one run the models its form asked for; empty when it asked for none it can use."""
-    route = run_route(app_name)
-    backend = ROUTES[route]["backend"]
-    claude_models = [model["value"] for model in CLAUDE_MODELS]
+    """The variables that give one run the provider and models its form asked for; empty when it asked for none.
+
+    Raises:
+        ValueError: two models of one run from different providers, which one run cannot mix.
+    """
+    app = GENERATION[app_name]
     environment = {}
-    for slot in GENERATION[app_name]["slots"]:
-        value = asked.get(RUN_FIELD_PREFIX + slot["setting"], "").strip()
-        if route == "claude" and value not in claude_models:
+    run_provider = ""
+    for slot in app["slots"]:
+        route, _, model = asked.get(RUN_FIELD_PREFIX + slot["setting"], "").strip().partition("|")
+        if route not in ROUTES or not model:
             continue
-        if value:
-            environment[slot[backend]] = value
+        if run_provider and route != run_provider:
+            raise ValueError("Both models of one run must come from the same provider. Pick two from one of them.")
+        run_provider = route
+        backend = ROUTES[route]["backend"]
+        environment[app["backend"]] = backend
+        environment[slot[backend]] = model
+    if run_provider == "openai":
+        environment[app["base_url"]] = OPENAI_ADDRESS
+    if run_provider == "computer":
+        environment[app["base_url"]] = saved_address(load_store())
     return environment
 
 
@@ -430,7 +461,8 @@ def missing_choice(app_name, needs):
     if needs == "generation":
         route = chosen_for(app_name, store)["route"]
         if not route:
-            return "" if has_key(app_name, KEY_FOR_ROUTE["claude"]) else "model"
+            usable = has_key(app_name, KEY_FOR_ROUTE["claude"]) or has_key(app_name, KEY_FOR_ROUTE["openai"]) or saved_address(store)
+            return "" if usable else "model"
         variable = KEY_FOR_ROUTE[route]
     else:
         provider = store["embedding"]["provider"]

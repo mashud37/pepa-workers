@@ -18,8 +18,8 @@
     </label>
   </div>
   <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
-  {% if estimate and not estimate.no_reply %}<p class="meta" data-cost>Each question: {{ estimate.words }}</p>{% elif estimate %}<p class="meta">{{ estimate.no_reply }}</p>{% endif %}
-  <div class="form-actions"><button class="filled">Ask</button></div>
+  {% if estimate %}<p class="meta" data-cost>{% if estimate.no_reply %}{{ estimate.no_reply }}{% else %}Each question: {{ estimate.words }}{% endif %}</p>{% endif %}
+  <div class="form-actions"><button class="filled"{% if estimate and estimate.no_reply %} disabled{% endif %}>Ask</button></div>
 </form>
 </div>
 

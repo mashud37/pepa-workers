@@ -76,8 +76,13 @@ def action_new(action):
     wanted_action(action)
     inputs = wanted_inputs(request.args)
     try:
-        app_name = drafting.ACTIONS[action]["app"]
-        estimate = drafting.action_estimate(action, inputs, models.run_model_environment(app_name, request.args))
+        environment = models.run_model_environment(drafting.ACTIONS[action]["app"], request.args)
+    except ValueError as error:
+        environment = None
+        estimate = {"no_reply": str(error)}
+    try:
+        if environment is not None:
+            estimate = drafting.action_estimate(action, inputs, environment)
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("draft.action_page", action=action))
@@ -140,13 +145,20 @@ def structures_page():
 
 @bp.route("/draft/patterns")
 def patterns_new():
-    environment = models.run_model_environment("pepa-plan", request.args)
-    return render_template("draft_patterns.html", estimate=drafting.patterns_estimate(environment), run_models=models.run_model_fields("pepa-plan", request.args))
+    try:
+        estimate = drafting.patterns_estimate(models.run_model_environment("pepa-plan", request.args))
+    except ValueError as error:
+        estimate = {"no_reply": str(error)}
+    return render_template("draft_patterns.html", estimate=estimate, run_models=models.run_model_fields("pepa-plan", request.args))
 
 
 @bp.route("/draft/patterns", methods=["POST"])
 def patterns_run():
-    environment = models.run_model_environment("pepa-plan", request.form)
+    try:
+        environment = models.run_model_environment("pepa-plan", request.form)
+    except ValueError as error:
+        flash(str(error))
+        return redirect(url_for("draft.patterns_new", **request.form))
     estimate = drafting.patterns_estimate(environment)
     if "no_reply" in estimate:
         flash(f"pepa-plan could not say what learning the structures costs. {estimate['no_reply']}")

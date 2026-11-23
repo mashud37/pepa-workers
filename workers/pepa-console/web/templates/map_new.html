@@ -16,8 +16,8 @@
 </nav>
 <div class="card start">
   <p class="title">{% if theme %}Map {{ theme.name }} in detail{% elif list_name %}Map the papers in {{ list_name }}{% else %}Map every paper{% endif %}</p>
-  {% if estimate and not estimate.no_reply %}
-  <p class="supporting" data-cost>{{ estimate.papers }} papers, one call for each theme found. {{ estimate.words }}</p>
+  {% set priced = estimate and not estimate.no_reply %}
+  <p class="supporting" data-cost>{% if priced %}{{ estimate.papers }} papers, one call for each theme found. {{ estimate.words }}{% else %}The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}{% endif %}</p>
   <form class="run-form" method="post">
     <input type="hidden" name="token" value="{{ token }}">
     {% if theme %}<input type="hidden" name="map" value="{{ field_map.file }}"><input type="hidden" name="theme" value="{{ theme.id }}">{% endif %}
@@ -25,11 +25,8 @@
     <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
     <div class="form-actions">
       <a class="button text" href="{% if theme %}{{ url_for('explore.theme_page', map=field_map.file, theme=theme.id) }}{% else %}{{ url_for('explore.map_page') }}{% endif %}">Cancel</a>
-      <button class="filled">Make the map</button>
+      <button class="filled"{% if not priced %} disabled{% endif %}>Make the map</button>
     </div>
   </form>
-  {% else %}
-  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
-  {% endif %}
 </div>
 {% endblock %}

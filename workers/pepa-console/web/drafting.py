@@ -294,11 +294,11 @@ def patterns_estimate(environment=None):
     mode = reply["auto"]
     labelling = reply["cost"][mode]
     if labelling is None or reply["blueprints"] is None:
-        return {"papers": reply["papers"], "dollars": None, "words": f"{reply['papers']:,} papers to read with {reply['model']}, whose price is not known here."}
+        return {"papers": reply["papers"], "dollars": None, "words": f"{reply['papers']:,} papers to read; the price of this model is not known here."}
     dollars = labelling + reply["blueprints"]
     if reply["papers"] == 0:
         return {"papers": 0, "dollars": dollars, "words": "Every paper has been read for its structure already."}
-    words = f"{reply['papers']:,} papers to read with {reply['model']}: {estimates.dollars_words(dollars).replace('about', 'at most')} at list price."
+    words = f"{reply['papers']:,} papers to read: {estimates.dollars_words(dollars).replace('about', 'at most')} at list price."
     return {"papers": reply["papers"], "dollars": dollars, "words": words}
 
 

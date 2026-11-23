@@ -21,11 +21,11 @@ def cost_words(estimate):
     if estimate["dollars"] == 0:
         return "Runs on your computer, at no cost."
     if estimate["dollars"] is None:
-        return f"About {tokens:,} tokens with {estimate['model']}, whose price is not known here."
+        return f"About {tokens:,} tokens; the price of this model is not known here."
     price = dollars_words(estimate["dollars"])
     if estimate.get("upto"):
-        return f"Up to {tokens:,} tokens with {estimate['model']}: {price.replace('about', 'at most')} at list price."
-    return f"About {tokens:,} tokens with {estimate['model']}: {price} at list price."
+        return f"Up to {tokens:,} tokens: {price.replace('about', 'at most')} at list price."
+    return f"About {tokens:,} tokens: {price} at list price."
 
 
 def estimate(app_name, command_name, flags, environment=None):

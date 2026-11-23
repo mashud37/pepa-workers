@@ -476,8 +476,9 @@ th[aria-sort="ascending"] .sort-link, th[aria-sort="descending"] .sort-link { co
 .year-range input { width: 6.5em; }
 .papers-table .paper-name { min-width: 16em; white-space: normal; }
 .papers-table .paper-authors, .papers-table .paper-venue, .papers-table .paper-lists { color: var(--text-secondary); }
-.papers-table .paper-lists { min-width: 6em; white-space: normal; }
-.papers-table .paper-venue { min-width: 8em; white-space: normal; }
+.papers-table td.paper-authors { width: 12em; min-width: 9em; white-space: normal; }
+.papers-table td.paper-venue { width: 12em; min-width: 8em; white-space: normal; }
+.papers-table td.paper-lists { width: 6em; min-width: 6em; white-space: normal; }
 .papers-table .none, .papers-table .muted { color: var(--text-tertiary); }
 .papers-table .done { color: var(--success); font-weight: 600; }
 .row-menu { position: relative; display: inline-block; }

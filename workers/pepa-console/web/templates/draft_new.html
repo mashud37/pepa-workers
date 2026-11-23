@@ -18,19 +18,16 @@
   {% if action == "gaps" %}<p class="supporting">Checked against: {{ papers }}.</p>{% endif %}
   {% if action == "draft" %}<p class="supporting">Each paragraph goes into the section its move belongs to, such as Introduction or Methods.</p>{% endif %}
   {% endif %}
-  {% if estimate and not estimate.no_reply %}
-  <p class="supporting" data-cost>{{ estimate.words }}</p>
+  {% set priced = estimate and not estimate.no_reply %}
+  <p class="supporting" data-cost>{% if priced %}{{ estimate.words }}{% else %}The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}{% endif %}</p>
   <form class="run-form" method="post" data-forget-kept="draft/{{ action }}">
     <input type="hidden" name="token" value="{{ token }}">
     {% for name, value in inputs.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
     <div class="form-actions">
       <a class="button text" href="{{ url_for('draft.action_page', action=action) }}">Cancel</a>
-      <button class="filled">{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
+      <button class="filled"{% if not priced %} disabled{% endif %}>{% if inputs.revise %}Write the new version{% elif action == "outline" %}Outline it{% elif action == "draft" %}Sketch it{% elif action == "feedback" %}Get feedback{% else %}Check for gaps{% endif %}</button>
     </div>
   </form>
-  {% else %}
-  <p class="supporting">The cost could not be worked out, so nothing has run.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
-  {% endif %}
 </div>
 {% endblock %}
