@@ -64,6 +64,11 @@ document.addEventListener("submit", function (event) {
   if (event.submitter && event.submitter.hasAttribute("data-paper-find")) {
     return;
   }
+  const startsRun = form.classList.contains("run-form") && form.method === "post";
+  if (startsRun && form.dataset.sent === "yes") {
+    event.preventDefault();
+    return;
+  }
   const unticked = missingTick(form);
   if (unticked) {
     event.preventDefault();
@@ -82,6 +87,12 @@ document.addEventListener("submit", function (event) {
     return;
   }
   form.dataset.confirmed = "";
+  if (form.dataset.estimateUrl) {
+    approveFreeSteps(form);
+  }
+  if (startsRun && !form.dataset.fetch) {
+    form.dataset.sent = "yes";
+  }
   if (form.dataset.busy) {
     const button = form.querySelector("button.filled");
     button.dataset.label = button.textContent;
@@ -126,6 +137,9 @@ window.addEventListener("pageshow", function (event) {
   for (const button of document.querySelectorAll("form[data-busy] button.filled")) {
     button.disabled = false;
     button.textContent = button.dataset.label || button.textContent;
+  }
+  for (const form of document.querySelectorAll("form.run-form")) {
+    form.dataset.sent = "";
   }
 });
 
@@ -557,6 +571,19 @@ function showEstimates(form) {
 
 function stepIsFree(form, box) {
   return box.value === "pepa-review biblio" && !form.querySelector('input[name="source"][value="paid_search"]:checked');
+}
+
+function approveFreeSteps(form) {
+  for (const box of form.querySelectorAll("[data-estimate-step]:checked")) {
+    const options = form.querySelector(`[data-step-options="${box.dataset.estimateStep}"]`);
+    if (!options || !stepIsFree(form, box)) {
+      continue;
+    }
+    const limit = options.querySelector("[data-limit]");
+    if (!limit.value) {
+      limit.value = "0.00";
+    }
+  }
 }
 
 function costUnknown(form) {

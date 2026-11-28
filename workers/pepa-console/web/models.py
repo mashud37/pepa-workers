@@ -285,7 +285,9 @@ def list_models(app_name, route, base_url, typed_key):
         base_url = OPENAI_ADDRESS
     if not base_url.startswith(("http://", "https://")):
         raise ValueError("Enter the server address first; it starts with http:// or https://.")
-    key = typed_key or server_key(app_name)
+    key = typed_key
+    if route == "openai" and not key:
+        key = server_key(app_name)
     if route == "openai" and not key:
         raise ValueError("Paste your OpenAI key first; the list shows the models that key can use.")
     headers = {}
@@ -487,6 +489,24 @@ def context_limit(app_name, asked):
 
 
 # ---- What a job receives ----
+
+def keys_for_their_servers(app_name, environment):
+    """The environment with each stored OpenAI key left out when the run's server is not OpenAI's, so the key
+    never travels to a server on this computer or to an address typed in by hand. A key set in the console's
+    own environment is the user's choice and stays."""
+    kept = dict(environment)
+    checks = []
+    if app_name in GENERATION:
+        checks.append({"address": GENERATION[app_name]["base_url"], "key": "PEPA_LLM_API_KEY"})
+    if app_name in EMBEDDING:
+        checks.append({"address": EMBEDDING[app_name]["base_url"], "key": "PEPA_EMBED_API_KEY"})
+    for check in checks:
+        address = kept.get(check["address"]) or os.environ.get(check["address"], "")
+        at_openai = address.rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+        if address and not at_openai and not os.environ.get(check["key"]):
+            kept.pop(check["key"], None)
+    return kept
+
 
 def environment_for(app_name):
     """The model variables a job of this app receives when its form named none: each slot's usual choice, and the

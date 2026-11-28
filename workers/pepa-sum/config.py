@@ -352,15 +352,25 @@ def ocr_dpi():
     return _clamped_int("OCR_DPI", 200, 72, 400)
 
 
+def _is_dated_name(model, listed):
+    """True when a model's name is a listed name with a release date after it, such as
+    claude-haiku-4-5-20251001 or gpt-4o-2024-08-06."""
+    if not model.startswith(listed + "-"):
+        return False
+    date = model[len(listed) + 1:].replace("-", "")
+    return date.isdigit() and len(date) == 8
+
+
 def price_per_mtok(model=None):
     """(input, output) USD per million tokens for the model, or None if its
-    price isn't known: the caller then reports tokens without a dollar figure."""
+    price isn't known: the caller then reports tokens without a dollar figure.
+    Only the listed name itself or that name with a release date counts, so a
+    model never borrows the price of another whose name it starts with."""
     model = model or model_name()
-    best = ""
-    for key in _PRICES_PER_MTOK:
-        if model.startswith(key) and len(key) > len(best):
-            best = key
-    return _PRICES_PER_MTOK.get(best)
+    for key, price in _PRICES_PER_MTOK.items():
+        if model == key or _is_dated_name(model, key):
+            return price
+    return None
 
 
 def chars_per_token(model=None):
@@ -469,6 +479,7 @@ def set_values(updates):
             data.pop(key, None)
         else:
             data[key] = val
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     ENV_FILE.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 

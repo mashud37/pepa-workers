@@ -44,6 +44,7 @@ def _list_conn():
     import sqlite3
 
     from index.schema import ensure_schema
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(config.DB_PATH)
     conn.row_factory = sqlite3.Row
     ensure_schema(conn)

@@ -72,6 +72,11 @@ RUN_LABELS = {
     "pepa-plan review": "Check a text: argument",
 }
 CHAIN_LABEL = "Library run"
+# A command that can spend money starts only with an approved cost, whichever page asked for it.
+NO_APPROVED_COST = (
+    "this run can spend money, so it starts only once its cost is shown. Wait for the cost line, then press Run "
+    "again; on an app's own page, enter the most it may spend in dollars (0 for a free run)."
+)
 # Values a Library step runs with that its estimate before the step leaves out.
 NOT_ESTIMATED = [
     "--approve-cost",
@@ -102,6 +107,8 @@ def form_flags(command, values):
             if raw:
                 flags.append(name)
             continue
+        if not raw and field["type"] == "dollars":
+            raise ValueError(f"{command.name}: {NO_APPROVED_COST}")
         if not raw:
             if not name.startswith("-"):
                 raise ValueError(f"{command.name} needs a value for {name}.")
@@ -140,9 +147,9 @@ def start_job(app_name, command_name, values, extra_environment=None, about=None
         raise ValueError(f"{app_name} {command_name} runs only in a terminal.")
 
     argv = build_argv(command, form_flags(command, values))
-    environment = job_environment(app_name)
-    environment.update(ITEM_EVENTS)
-    environment.update(extra_environment or {})
+    run_environment = dict(ITEM_EVENTS)
+    run_environment.update(extra_environment or {})
+    environment = job_environment(app_name, run_environment)
     try:
         process = subprocess.Popen(argv, cwd=str(app.path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=environment, start_new_session=os.name != "nt")
     except OSError as error:
@@ -362,8 +369,7 @@ def json_reply(app_name, command_name, flags, extra_environment=None):
     """
     app = get_app(app_name)
     argv = build_argv(get_command(app_name, command_name), flags)
-    environment = job_environment(app_name)
-    environment.update(extra_environment or {})
+    environment = job_environment(app_name, extra_environment)
     try:
         done = subprocess.run(argv, cwd=str(app.path), env=environment, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=ESTIMATE_SECONDS)
     except subprocess.TimeoutExpired:

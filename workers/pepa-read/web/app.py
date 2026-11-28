@@ -16,7 +16,7 @@ LOCAL_HOSTS = [
     "127.0.0.1",
     "localhost",
 ]
-CONTENT_POLICY = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"
+CONTENT_POLICY = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 
 
 def check_request():
@@ -29,8 +29,11 @@ def check_request():
 
 
 def add_security_headers(response):
-    """Allow only the reader's own script, so text shown from a paper can never run as code."""
-    response.headers.setdefault("Content-Security-Policy", CONTENT_POLICY)
+    """Allow only the reader's own script, so text shown from a paper can never run as code, and let no other
+    site show the reader inside its own page."""
+    if "Content-Security-Policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = CONTENT_POLICY
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 

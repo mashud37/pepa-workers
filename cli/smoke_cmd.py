@@ -1,9 +1,11 @@
-"""Install the newest wheel into a fresh environment and run every bundled app's command once."""
+"""Install the newest wheel into a fresh environment and run every command it installs once."""
+import configparser
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 from bundle import manifest
@@ -12,6 +14,7 @@ from . import ui
 
 TEST_ENVIRONMENT = Path(tempfile.gettempdir()) / "pepa-workers-testenv"
 HELP_SECONDS = 180
+ENTRY_POINTS_FILE = ".dist-info/entry_points.txt"
 
 
 def newest_wheel():
@@ -24,6 +27,19 @@ def newest_wheel():
     if not wheels:
         raise SystemExit("No wheel in dist. Build one first: python manage.py bundle --dev")
     return wheels[-1]
+
+
+def wheel_commands(wheel):
+    """The commands a wheel installs, read from its own list of entry points, so a release wheel is tested on
+    the apps it ships and a development wheel on every app."""
+    with zipfile.ZipFile(wheel) as packed:
+        listed = [name for name in packed.namelist() if name.endswith(ENTRY_POINTS_FILE)]
+        if not listed:
+            raise SystemExit(f"{wheel.name} lists no commands.")
+        text = packed.read(listed[0]).decode("utf-8")
+    entry_points = configparser.ConfigParser()
+    entry_points.read_string(text)
+    return sorted(entry_points["console_scripts"])
 
 
 def fresh_environment():
@@ -73,10 +89,9 @@ def help_row(name):
 
 
 def run():
-    """Install the newest wheel in a fresh environment and run every app's --help once."""
-    settings = manifest.load()
+    """Install the newest wheel in a fresh environment and run --help once for every command it installs."""
     wheel = newest_wheel()
-    names = sorted(settings["apps"])
+    names = wheel_commands(wheel)
 
     ui.step("Plan")
     ui.info("Step 1/2: Install the wheel in a fresh environment")

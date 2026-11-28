@@ -52,12 +52,14 @@ def chosen_environment(app_name):
     return environment
 
 
-def job_environment(app_name):
-    """What a child of this app runs with: the console's own environment plus everything chosen in the console."""
+def job_environment(app_name, run_environment=None):
+    """What a child of this app runs with: the console's own environment, everything chosen in the console, and
+    the variables of this one run, with no OpenAI key sent to another server."""
     environment = dict(os.environ)
     environment.update(chosen_environment(app_name))
     environment.update(CHILD_ENVIRONMENT)
-    return environment
+    environment.update(run_environment or {})
+    return models.keys_for_their_servers(app_name, environment)
 
 
 def build_argv(command: Command, extra_flags: Sequence[str] = ()) -> list[str]:

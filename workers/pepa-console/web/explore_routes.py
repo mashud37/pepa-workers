@@ -131,11 +131,22 @@ def words_view():
     return view
 
 
+def asked_on_console_page():
+    """True when the user opened this page from the console or typed its address, not when another site or a
+    picture inside a page asked for it; a browser that does not say counts as the user."""
+    site = request.headers.get("Sec-Fetch-Site", "none")
+    kind = request.headers.get("Sec-Fetch-Dest", "document")
+    if site == "none":
+        return kind == "document"
+    return site == "same-origin" and kind in ["document", "empty"]
+
+
 def meaning_view(count):
-    """What Search shows for a search by meaning: the papers whose briefs come closest to the words asked."""
+    """What Search shows for a search by meaning: the papers whose briefs come closest to the words asked.
+    The search embeds the words on a paid key, so it runs only when asked on a console page."""
     q = request.args.get("q", "").strip()
     view = {"q": q, "missing": embedding_missing(), "found": None}
-    if not q or view["missing"]:
+    if not q or view["missing"] or not asked_on_console_page():
         return view
     found = explore.closest_papers(explore.search_file(q, q), count, [], request.args.get("within", ""))
     if "papers" in found:
@@ -149,7 +160,7 @@ def similar_view(count):
     stems = request.args.getlist("stem")
     names = [connections.named(stem)["name"] for stem in stems]
     view = {"q": "", "stems": stems, "like": names, "missing": embedding_missing(), "found": None}
-    if not stems or view["missing"]:
+    if not stems or view["missing"] or not asked_on_console_page():
         return view
     briefs = explore.briefs_text(stems)
     if not briefs["stems"]:
@@ -244,11 +255,15 @@ def text_find():
     path = explore.saved_text(request.form.get("text", ""))
     if path is None:
         abort(404)
+    back = url_for("explore.explore_page", by="document", text=path.name, count=wanted_count(), within=checked_within())
     try:
         approve = estimates.approve_flag(request.form.get("approve", ""))
     except ValueError as error:
         flash(str(error))
-        return redirect(url_for("explore.explore_page", by="document", text=path.name, count=wanted_count(), within=checked_within()))
+        return redirect(back)
+    if not approve:
+        flash("Finding papers: " + jobs.NO_APPROVED_COST)
+        return redirect(back)
     return find_papers_for(path, approve)
 
 

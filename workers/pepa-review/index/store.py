@@ -32,7 +32,9 @@ def build_index(force=False, progress_cb=None, status_cb=None, done_cb=None):
         dict with keys "n_records" (total records now in the index) and
         "model_used" (the "provider/model_string" the index was built with).
     """
-    existing = load_index() or {}
+    existing = {}
+    if not force:
+        existing = load_index() or {}
     to_index = works_to_index(force)
     kept = without_gone_works(existing)
     if kept["dropped"]:
@@ -97,12 +99,12 @@ def without_gone_works(existing):
 
 
 def works_to_index(force=False):
-    """The works an index build embeds: every work with force, else only those not yet in the index."""
-    existing = load_index() or {}
-    existing_bases = {record["base"] for record in existing.get("records", [])}
+    """The works an index build embeds: every work with force, without reading the old index, else only those not yet in it."""
     all_works = work_list()
     if force:
         return all_works
+    existing = load_index() or {}
+    existing_bases = {record["base"] for record in existing.get("records", [])}
     return [work for work in all_works if work["base"] not in existing_bases]
 
 
@@ -298,9 +300,12 @@ def load_index():
     if "vectors" in data:
         data["vectors"] = np.array(data["vectors"], dtype=np.float32)
         return data
+    broken = f"The index and its vectors disagree, as after a build that was stopped while saving. Rebuild it: {config.COMMAND} index --force"
+    if not VECTORS_FILE.exists():
+        raise SystemExit(broken)
     data["vectors"] = np.load(VECTORS_FILE)
     if len(data["vectors"]) != len(data["records"]):
-        raise SystemExit(f"The index and its vectors disagree. Rebuild it: {config.COMMAND} index --force")
+        raise SystemExit(broken)
     return data
 
 

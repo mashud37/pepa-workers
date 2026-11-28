@@ -4,5 +4,5 @@ anthropic
 openai
 scikit-learn
 umap-learn
-hdbscan
+hdbscan; python_version < '3.15'
 rank-bm25

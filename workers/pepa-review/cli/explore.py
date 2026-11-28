@@ -8,14 +8,19 @@ from datetime import datetime
 import config
 from backends import llm
 from backends import prompt as prompts
-from cli import progress, ui
+from cli import costs, progress, ui
 from index.store import retrieve_hybrid
 from paper_names import paper_name
 
 _K = 40
 
 
-def run(query=None):
+def run(query=None, approved=None):
+    """Talk with the literature in turns; every answer is one paid call, checked against the spending rule first.
+
+    Args:
+        approved: None without --approve-cost, else the most one answer may cost (infinity when no amount was given).
+    """
     ui.header("Explore the literature")
     maps = sorted(config.OUTPUT_DIR.glob("corpus_map_*.md"))
     if maps:
@@ -23,7 +28,7 @@ def run(query=None):
 
     history = []
     transcript = config.OUTPUT_DIR / f"explore_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-    active = _start_conversation(query, history, transcript)
+    active = _start_conversation(query, history, transcript, approved)
 
     while True:
         if not active:
@@ -32,7 +37,7 @@ def run(query=None):
                 break
             active = _fetch(q)
             if active:
-                _reply(q, active, history, transcript)
+                _reply(q, active, history, transcript, approved)
                 history.append(q)
             continue
 
@@ -48,7 +53,7 @@ def run(query=None):
             q = ui.ask("Question")
             if not q:
                 continue
-            _reply(q, active, history, transcript)
+            _reply(q, active, history, transcript, approved)
             history.append(q)
             if len(history) > 12:
                 history = history[-12:]
@@ -66,10 +71,11 @@ def run(query=None):
 
         elif action == 2:
             history = []
-            active = _start_conversation(None, history, transcript)
+            active = _start_conversation(None, history, transcript, approved)
+    costs.report_usage()
 
 
-def _start_conversation(query, history, transcript):
+def _start_conversation(query, history, transcript, approved):
     """Fetch or select the first work set and fire an opening reply.
 
     Args:
@@ -77,6 +83,7 @@ def _start_conversation(query, history, transcript):
             corpus source (query search or manual selection).
         history: the conversation history list, appended to in place.
         transcript: the file every answer is added to.
+        approved: the most one answer may cost, as run takes it.
 
     Returns:
         The list of active work-record dicts, possibly empty.
@@ -84,14 +91,14 @@ def _start_conversation(query, history, transcript):
     if query:
         active = _fetch(query)
         if active:
-            _reply(query, active, history, transcript)
+            _reply(query, active, history, transcript, approved)
             history.append(query)
         return active
 
     corpus = _build_corpus()
     active = corpus["active"]
     if active and corpus["seed_query"]:
-        _reply(corpus["seed_query"], active, history, transcript)
+        _reply(corpus["seed_query"], active, history, transcript, approved)
         history.append(corpus["seed_query"])
     return active
 
@@ -226,9 +233,13 @@ def _add_by_number(raw, visible, selected, selected_bases):
         ui.ok(f"Added: {paper_name(r['base'])}")
 
 
-def _reply(query, active, history, transcript):
+def _reply(query, active, history, transcript, approved):
+    """Answer one question over the works in context, after showing its cost and asking when the rule says so."""
     briefs_text = format_hits(active)
     hist_text = "\n".join(history[-6:])
+    sent_chars = len(briefs_text) + len(hist_text) + len(query)
+    estimate = costs.estimate([{"input_chars": sent_chars, "output_tokens": config.MAX_TOKENS_ANSWER}], quality=False)
+    costs.approve_spending(estimate, approved)
 
     sp = progress.StepSpinner("responding")
     sp.start()

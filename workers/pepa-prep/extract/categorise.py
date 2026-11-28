@@ -54,8 +54,18 @@ def route(pages: int, fraction: float, cfg: dict) -> str:
     return "book" if splits_into_chapters(pages, cfg) else "straight"
 
 
-def scan_existing(out_dir: Path) -> dict:
-    """Snapshot output filenames once.
+def is_chapter_of(file_name: str, stem: str, pdf_stems: set) -> bool:
+    """True when an output file is a chapter of this PDF: text_Smith_02.md is one of Smith.pdf, unless a PDF
+    named Smith_02 sits in the input folder too, whose own text it then is."""
+    match = _CHAPTER_FILE_RE.match(file_name)
+    if not match or match.group(1) != stem:
+        return False
+    return f"{stem}_{match.group(2)}" not in pdf_stems
+
+
+def scan_existing(out_dir: Path, pdf_stems: set) -> dict:
+    """Snapshot output filenames once; `pdf_stems` names every PDF in the input folder, so a paper named like a
+    chapter, such as Smith_2020.pdf, is not taken for a chapter of Smith.pdf.
 
     Returns:
         {"names": all text_*.md filenames, "chaptered": stems that have chapter files}.
@@ -64,7 +74,7 @@ def scan_existing(out_dir: Path) -> dict:
     chaptered = set()
     for name in names:
         match = _CHAPTER_FILE_RE.match(name)
-        if match:
+        if match and is_chapter_of(name, match.group(1), pdf_stems):
             chaptered.add(match.group(1))
     return {"names": names, "chaptered": chaptered}
 

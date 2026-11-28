@@ -23,7 +23,7 @@ LOCAL_HOSTS = [
 BROWSER_DELAY_SECONDS = 0.8
 CONTENT_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "frame-src 'self'; "
+    "frame-src 'self'; frame-ancestors 'self'; "
     "object-src 'self'; base-uri 'none'; form-action 'self'"
 )
 BYTES_PER_MEGABYTE = 1024 * 1024
@@ -65,8 +65,11 @@ def page_not_found(error):
 
 
 def add_security_headers(response):
-    """Allow only this console's own script, so text shown from a file can never run as code."""
-    response.headers.setdefault("Content-Security-Policy", CONTENT_POLICY)
+    """Allow only this console's own script, so text shown from a file can never run as code, and let no other
+    site show a console page inside its own, where it could lead the user's clicks."""
+    if "Content-Security-Policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = CONTENT_POLICY
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 

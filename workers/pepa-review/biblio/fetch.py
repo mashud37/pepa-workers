@@ -322,12 +322,16 @@ def look_up(work, plan, records, limited):
     Returns:
         dict with "record" (its Zotero record or None), "match" (its OpenAlex work or None), "found_through",
         "limits" (services that reached their limit on this work), "unasked" (services that could not
-        be asked about it) and "problems" (other failures, in words).
+        be asked about it), "asked" (the sources that were asked, a Zotero library read counting as one)
+        and "problems" (other failures, in words).
     """
     record = None
+    asked = []
     if "zotero" in plan["sources"]:
         record = export_record(work, records)
-    found = {"record": record, "match": None, "found_through": "", "limits": [], "unasked": [], "problems": []}
+        if records:
+            asked.append("zotero")
+    found = {"record": record, "match": None, "found_through": "", "limits": [], "unasked": [], "asked": asked, "problems": []}
     if not wants_openalex(plan, record):
         return found
     for source in plan["sources"]:
@@ -338,6 +342,7 @@ def look_up(work, plan, records, limited):
             found["unasked"].extend(stopped)
             continue
         step = ask_source(source, work, record)
+        found["asked"].append(source)
         found["problems"].extend(step["problems"])
         if step["limit"]:
             found["limits"].append(step["limit"])
@@ -480,6 +485,9 @@ def settle(con, bases, found, plan):
     if service_failed:
         ui.warn("  not found yet: a service could not answer, so a later run asks again")
         return {"state": "unsettled", "result": "left for a later run"}
+    if not found["asked"]:
+        ui.warn("  no source in this lookup could be asked about it, so what was stored for it stays")
+        return {"state": "unsettled", "result": "nothing could be asked"}
     ui.warn("  not found")
     forget(con, bases)
     return {"state": "not found", "result": "not found"}

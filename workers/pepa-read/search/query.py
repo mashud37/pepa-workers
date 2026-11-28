@@ -3,6 +3,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from index.schema import ensure_schema
 from paper_names import paper_name
 
 # User-facing query prefixes -> real FTS5 column names. FTS5 natively supports
@@ -22,6 +23,12 @@ _FIELD_ALIASES = {
     "discussion": "discussion",      # pepa-sum "Discussion items"
 }
 _FIELD_TOKEN_RE = re.compile(r"\b(" + "|".join(_FIELD_ALIASES) + r"):(\S+)")
+# The words the full-text engine reads as operators when written in capitals; every other word is quoted.
+_FTS_OPERATORS = [
+    "AND",
+    "OR",
+    "NOT",
+]
 
 # Column order/count must match documents_fts (index/schema.py) for bm25()
 # weights and snippet()'s column index to line up.
@@ -64,19 +71,62 @@ SELECT COUNT(*) FROM (
 """
 
 
-def _real_column(match) -> str:  # lint-style: ignore FN004
-    """Rewrite one `alias:term` token into the FTS column name the index uses."""
-    return f"{_FIELD_ALIASES[match.group(1)]}:{match.group(2)}"
+def _fts_string(word: str) -> str:
+    """A word as a quoted full-text string; a trailing * stays outside the quotes, so it still finds every word starting so."""
+    star = ""
+    if word.endswith("*"):
+        star = "*"
+    inner = word.rstrip("*").replace('"', '""')
+    if not inner:
+        return ""
+    return f'"{inner}"{star}'
+
+
+def _fts_word(word: str) -> str:
+    """One typed word as the full-text engine reads it safely: a field filter keeps its field, AND, OR and NOT stay
+    operators, and anything else is quoted, so a hyphen, apostrophe or question mark counts as part of the word."""
+    if word in _FTS_OPERATORS:
+        return word
+    field, colon, term = word.partition(":")
+    if not colon or field not in _FIELD_ALIASES:
+        return _fts_string(word)
+    column = _FIELD_ALIASES[field]
+    if not term:
+        return column + ":"
+    return column + ":" + _fts_string(term)
+
+
+def _fts_query(text: str) -> str:
+    """The typed query rewritten for the full-text engine: the words outside double quotes one by one, each quoted
+    phrase as one string, as in lit:foucault "brand community" e-commerce."""
+    parts = []
+    for number, piece in enumerate(text.split('"')):
+        inside_quotes = number % 2 == 1
+        if inside_quotes:
+            parts.append(_fts_string(piece.strip()))
+            continue
+        for word in piece.split():
+            parts.append(_fts_word(word))
+    return " ".join(part for part in parts if part)
 
 
 def _match_expr(text: str, author: str | None) -> str:
     parts = []
-    if text:
-        stripped = text.strip()
-        parts.append(_FIELD_TOKEN_RE.sub(_real_column, stripped))
+    if text.strip():
+        parts.append(_fts_query(text))
     if author:
-        parts.append(f'authors_raw:"{author}"')
+        parts.append("authors_raw:" + _fts_string(author))
     return " AND ".join(p for p in parts if p)
+
+
+def _open(db_path):
+    """The reader's database, made with its empty tables when nothing is indexed yet, so a search finds nothing
+    instead of failing."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    ensure_schema(conn)
+    return conn
 
 
 def _plain_words(text: str, author: str | None) -> bool:
@@ -109,7 +159,7 @@ def _result(row, score=None, snippet=""):
 
 def count(db_path, query: str = "", author: str | None = None) -> int:
     """Total rows matching `query`/`author`, ignoring `limit`/`offset`, for pagination."""
-    conn = sqlite3.connect(db_path)
+    conn = _open(db_path)
     try:
         match_expr = _match_expr(query or "", author)
         if _plain_words(query or "", author) and _has_full_text(conn):
@@ -149,10 +199,9 @@ def search(db_path, query: str = "", author: str | None = None,
 
     Raises:
         sqlite3.OperationalError: if the free-text query is not valid FTS5
-            MATCH syntax (e.g. unbalanced quotes).
+            MATCH syntax.
     """
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    conn = _open(db_path)
     try:
         match_expr = _match_expr(query or "", author)
         if _plain_words(query or "", author) and _has_full_text(conn):

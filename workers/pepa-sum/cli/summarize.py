@@ -3,6 +3,7 @@ output/, picking serial, parallel, or batch execution by estimated
 wall-clock.
 """
 import math
+import os
 import sys
 import time
 from functools import partial
@@ -15,6 +16,8 @@ from paper_names import paper_name
 from render import paper_stem
 
 _DOCS = ("sum", "para", "quote")
+# Summaries of chapters whose text is gone are moved here, inside the results folder, never deleted.
+_REMOVED_CHAPTERS_FOLDER = "removed chapters"
 _LABELS = {
     "sum": "sum_  structured brief",
     "para": "para_ paragraph rundown",
@@ -78,7 +81,7 @@ def run(asked=None):
             f"paragraph rundown: {config.load('PARA_METHOD')}")
     dropped = _drop_old_chapters(in_dir, out_dir)
     if dropped:
-        ui.info(f"{dropped} summary(ies) removed: their chapters are no longer in {in_dir}")
+        ui.info(f"{dropped} summary(ies) moved to {out_dir / _REMOVED_CHAPTERS_FOLDER}: their chapters are no longer in {in_dir}")
 
     planned = _plan_work(sources, out_dir, asked.get("force", False), on_existing)
     work, skipped = planned["work"], planned["skipped"]
@@ -210,10 +213,11 @@ def _book_of(stem):
 
 
 def _drop_old_chapters(in_dir, out_dir):
-    """Remove the documents of book chapters whose text is gone, as when a book is split again into fewer chapters.
+    """Move aside the documents of book chapters whose text is gone, as when a book is split again into fewer chapters.
+    A paper whose name only looks like a chapter, such as Interview_02, keeps its paid summaries in the moved-aside folder.
 
     Returns:
-        The number of chapters removed.
+        The number of chapters moved aside.
     """
     from extract import SUFFIXES
 
@@ -232,8 +236,12 @@ def _drop_old_chapters(in_dir, out_dir):
         book = _book_of(stem)
         if stem in stems or not book or book not in books:
             continue
+        removed_folder = out_dir / _REMOVED_CHAPTERS_FOLDER
+        removed_folder.mkdir(exist_ok=True)
         for doc in _DOCS:
-            (out_dir / f"{doc}_{stem}.md").unlink(missing_ok=True)
+            path = out_dir / f"{doc}_{stem}.md"
+            if path.is_file():
+                os.replace(path, removed_folder / path.name)
         removed += 1
     return removed
 

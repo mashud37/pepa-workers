@@ -39,6 +39,7 @@ _VIEW_PAGE = """<!doctype html>
 
 
 def _connect():
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(config.DB_PATH)
     conn.row_factory = sqlite3.Row
     # Cheap and idempotent (CREATE TABLE IF NOT EXISTS), covers reader.db files

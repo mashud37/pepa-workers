@@ -28,14 +28,11 @@ def _print_plan(src: Path, out_dir: Path, cfg: dict) -> None:
     ui.info(f"Workers:  {cfg['workers']}")
 
 
-def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
-    src = Path(cfg["input_folder"])
-    out_dir = Path(cfg["output_folder"]) / "text"
-
-    if not src.is_dir():
-        raise SystemExit(f"Input folder not found: {src}")
-
+def _pdfs_to_prepare(src: Path, cfg: dict, file: str | None) -> dict:
+    """The PDFs this run prepares, without the ones left out, and in "every_stem" the name of every PDF in the
+    folder, left-out ones included, so their texts are never taken for another paper's chapters."""
     pdfs = pdf.pdfs_in(src, cfg["scan_subfolders"])
+    every_stem = {path.stem for path in pdfs}
     excluded = marks.excluded_names()
     pdfs = [p for p in pdfs if p.name not in excluded]
     only = marks.only_names()
@@ -43,15 +40,27 @@ def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
         pdfs = [p for p in pdfs if p.name in only]
     if file:
         pdfs = [p for p in pdfs if p.name == file]
+    return {"pdfs": pdfs, "every_stem": every_stem}
+
+
+def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
+    src = Path(cfg["input_folder"])
+    out_dir = Path(cfg["output_folder"]) / "text"
+
+    if not src.is_dir():
+        raise SystemExit(f"Input folder not found: {src}")
+
+    chosen = _pdfs_to_prepare(src, cfg, file)
+    pdfs = chosen["pdfs"]
     if not pdfs:
-        prepared = len(categorise.scan_existing(out_dir)["names"]) if out_dir.is_dir() else 0
+        prepared = len(categorise.scan_existing(out_dir, chosen["every_stem"])["names"]) if out_dir.is_dir() else 0
         if prepared and not file:
             ui.ok(f"Nothing new to prepare in {src}: {prepared} prepared text files are in {out_dir.resolve()}")
             return
         raise SystemExit(f"No PDFs to prepare in {src}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    cfg = dict(cfg, force=force)
+    cfg = dict(cfg, force=force, pdf_stems=chosen["every_stem"])
 
     _print_plan(src, out_dir, cfg)
 
@@ -100,15 +109,15 @@ def _report_warnings(warns: list) -> None:
         ui.warn(f"  {name}: {w}")
 
 
-def _clear_outputs(out_dir: Path, stem: str, older_than: float) -> None:
+def _clear_outputs(out_dir: Path, stem: str, older_than: float, pdf_stems: set) -> None:
     """Delete a PDF's output files written before `older_than`, so the new preparation leaves no stale chapter behind.
 
-    Runs only once the new files are written, so a run stopped halfway keeps the earlier text.
+    Runs only once the new files are written, so a run stopped halfway keeps the earlier text. The text of another
+    PDF whose name only looks like a chapter of this one, such as Smith_2020.pdf beside Smith.pdf, is left alone.
     """
     whole = f"text_{stem}.md"
     for old in out_dir.glob("text_*.md"):
-        number = old.name[len(f"text_{stem}_"):-len(".md")]
-        chapter = old.name.startswith(f"text_{stem}_") and number.isdigit()
+        chapter = categorise.is_chapter_of(old.name, stem, pdf_stems)
         if (old.name == whole or chapter) and old.stat().st_mtime < older_than:
             old.unlink()
 
@@ -120,7 +129,7 @@ def _categorise_phase(pdfs: list, out_dir: Path, cfg: dict) -> dict:
         {"groups": {"straight", "book", "ocr"} lists of paths, "skipped": already-done
         count, "unreadable": unreadable count}.
     """
-    existing = categorise.scan_existing(out_dir)
+    existing = categorise.scan_existing(out_dir, cfg["pdf_stems"])
     groups: dict = {"straight": [], "book": [], "ocr": []}
     skipped = unreadable = 0
     n_workers = max(1, cfg.get("workers", 4))
@@ -199,7 +208,7 @@ def _extract_one(handler, path, out_dir, cfg, counter):
     items.announce("start", path.name)
     started = time.time()
     outcome = handler(path, out_dir, cfg)
-    _clear_outputs(out_dir, path.stem, started)
+    _clear_outputs(out_dir, path.stem, started, cfg["pdf_stems"])
     return outcome
 
 
@@ -251,7 +260,7 @@ def _run_ocr_phase(step_label: str, files: list, out_dir: Path, cfg: dict) -> li
         try:
             report = functools.partial(_report_progress, item)
             outcome = workers.extract_ocr(path, out_dir, cfg, progress=report)
-            _clear_outputs(out_dir, path.stem, started)
+            _clear_outputs(out_dir, path.stem, started, cfg["pdf_stems"])
             result, warnings = outcome["result"], outcome["warnings"]
             _live_clear()
             ui.ok(f"{item['counter']} {item['paper']}: {result}")

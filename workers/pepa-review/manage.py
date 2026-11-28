@@ -84,6 +84,7 @@ def _build_parser():
 
     e = sub.add_parser("explore", help="Interactive discovery over the corpus")
     e.add_argument("--query", default=None, metavar="QUERY", help="Initial query (default: interactive prompt)")
+    e.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before any answer estimated above it")
 
     _add_ask(sub)
 
@@ -190,7 +191,7 @@ def main():
         })
     elif args.command == "explore":
         from cli import explore
-        explore.run(query=args.query)
+        explore.run(query=args.query, approved=args.approve_cost)
     elif args.command == "ask":
         _ask(args)
     elif args.command == "similar":

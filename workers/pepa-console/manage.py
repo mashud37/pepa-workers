@@ -80,7 +80,8 @@ def cmd_environment(app_name: str) -> int:
     if get_app(app_name) is None:
         raise SystemExit(f"unknown app: {app_name}, see: {COMMAND} status")
     from runner import chosen_environment
-    print(json.dumps(chosen_environment(app_name)))
+    from web import models
+    print(json.dumps(models.keys_for_their_servers(app_name, chosen_environment(app_name))))
     return 0
 
 

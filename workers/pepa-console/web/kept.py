@@ -86,6 +86,15 @@ def item_files(name):
     return found
 
 
+def is_library_item(name):
+    """True when a name can be an item in the Library: a PDF's name inside its folder, not taken out already.
+    A full path or one climbing out with ".." is never an item, so a delete stays inside the project."""
+    path = Path(name)
+    if not name or path.anchor or ".." in path.parts:
+        return False
+    return name not in paths.load_dropped()
+
+
 def files_of(key):
     """The files a key names, which a delete moves; [] when nothing by that key is kept."""
     kind, _, name = key.partition(":")
@@ -114,10 +123,8 @@ def files_of(key):
     if kind == "find":
         path = explore.finds_folder() / name
         return [path] if path.match(explore.FIND_PATTERN) and path.is_file() else []
-    if kind == "item":
-        if name in paths.load_dropped():
-            return []
-        return item_files(name) or [Path(name)]
+    if kind == "item" and is_library_item(name):
+        return item_files(name)
     return []
 
 
@@ -164,7 +171,10 @@ def delete(key):
     """
     kind, _, name = key.partition(":")
     files = files_of(key)
-    if kind not in KINDS or not files:
+    kept_now = bool(files)
+    if kind == "item":
+        kept_now = is_library_item(name)
+    if kind not in KINDS or not kept_now:
         raise ValueError("That is no longer kept.")
     folder = deleted_folder()
     moves = []
@@ -206,7 +216,7 @@ def remove_items(names):
     """
     parts = []
     for name in names:
-        if files_of("item:" + name):
+        if is_library_item(name):
             parts.append(delete("item:" + name)["change"])
     if not parts:
         raise ValueError("Tick at least one item still in the Library.")

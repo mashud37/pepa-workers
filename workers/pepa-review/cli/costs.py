@@ -72,14 +72,23 @@ def brief_chars_mean(records):
     return total // len(records)
 
 
+def is_dated_name(model, listed):
+    """True when a model's name is a listed name with a release date after it, such as
+    claude-haiku-4-5-20251001 or gpt-4o-2024-08-06."""
+    if not model.startswith(listed + "-"):
+        return False
+    date = model[len(listed) + 1:].replace("-", "")
+    return date.isdigit() and len(date) == 8
+
+
 def price_of(model):
     """The model's (input, output) price per million tokens, or None when it is not known here.
-    The longest matching name wins, so a mini model never takes its larger sibling's price."""
-    best = ""
-    for name in PRICES_PER_MILLION:
-        if model.startswith(name) and len(name) > len(best):
-            best = name
-    return PRICES_PER_MILLION.get(best)
+    Only the listed name itself or that name with a release date counts, so a model never borrows
+    the price of another whose name it starts with."""
+    for name, price in PRICES_PER_MILLION.items():
+        if model == name or is_dated_name(model, name):
+            return price
+    return None
 
 
 def estimate(calls, quality):

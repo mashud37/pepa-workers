@@ -429,7 +429,9 @@ def step_run_values(step, form):
         models.save_typed_keys(form)
         values = citations.lookup_values(form)
     limit = form.get(step.get("limit", ""), "").strip()
-    if step["estimated"] and limit:
+    if step["estimated"] and not limit:
+        raise ValueError(f"{step['label']}: {jobs.NO_APPROVED_COST}")
+    if step["estimated"]:
         try:
             values["--approve-cost"] = estimates.approve_flag(limit)
         except ValueError as error:
