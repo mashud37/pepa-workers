@@ -17,11 +17,11 @@ flowchart TD
 | Page | What it does |
 |---|---|
 | Library | The items and how far each stage has got; drop PDFs on it to add them, tick items to ask about them, add them to a list or process only those, and press Process items to run the stages in order |
-| Apps | One page per worker, each command as a form with its live log, its settings, and every file it reads or writes |
-| Explore | Search the papers, or one list's papers, by their words, their meaning or a whole text of your own; map them into themes or by who cites whom; ask about one paper, ticked papers, a list or the whole library, as an answer or as notes on your points; read a paper with its connections beside it, and keep literature lists |
-| Develop | Outline an idea and write an outline out as a sketch; check a text's argument and the papers it misses; each result shows what it was made from |
+| Search | Find papers, in the whole library or one list, by their words, their meaning or a whole text of your own; read a paper with its connections beside it, and keep literature lists |
+| Map | Sort the papers into themes, by who cites whom, or both, with each paper drawn as a dot beside the papers closest to it |
+| Ask | Chat with papers you pick; put a question to the closest papers, a list or a theme of a map; or get notes on your points, an outline of your idea, or a check of your draft. Each result shows what it was made from and can be renamed or deleted |
 | Jobs | Every run, kept for as long as chosen there; the chip at the bottom left shows the runs of the moment on every page |
-| Settings | Folders: the project folder, and where each worker reads and writes. Models: the keys, and the models every form offers. Workers: each worker's general settings. References: Zotero or an export file for looking up citations |
+| Settings | Folders: the project folder, and where each worker reads and writes. Models: the keys, and the models every form offers. Workers: one page per worker, each command as a form with its live log, its settings, and every file it reads or writes. References: Zotero or an export file for looking up citations |
 | Guide | How to start, and what each worker does |
 
 ## Setup

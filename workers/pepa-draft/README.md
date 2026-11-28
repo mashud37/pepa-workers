@@ -1,6 +1,6 @@
 # pepa-draft
 
-Turns a pepa-plan outline and pepa-review literature notes into a prose sketch, section by section, so an idea
+Experimental, and run from the terminal only. Turns a pepa-plan outline and pepa-review literature notes into a prose sketch, section by section, so an idea
 for a paper can be read in prose before committing to it. Only the model call leaves the machine,
 and it goes to Claude or any server that accepts OpenAI's chat format, including one deployed with
 pepa-host.

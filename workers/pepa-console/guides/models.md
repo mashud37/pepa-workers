@@ -1,6 +1,6 @@
 # Models
 
-Summaries, notes, outlines and sketches are written by a language model from Anthropic (Claude),
+Summaries, chats, notes, outlines and checks are written by a language model from Anthropic (Claude),
 OpenAI, or a server running on this computer.
 
 ## Choosing a model
@@ -33,8 +33,8 @@ as little as the model allows, its usual amount, or more. A model on this comput
 
 ## Embeddings
 
-pepa-review's index and pepa-draft's style matching compare texts by their embeddings, a list of
-numbers for each text. Both use Gemini unless the Models page names OpenAI or a model on this
+pepa-review's index compares texts by their embeddings, a list of numbers for each text. It uses
+Gemini unless the Models page names OpenAI or a model on this
 computer (`ollama pull bge-m3`). A hosted provider's key goes in the **Embeddings** card on **Models**.
 
 The index records the model that built it and refuses any other. After a change, rebuild it: run
