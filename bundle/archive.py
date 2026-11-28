@@ -8,6 +8,14 @@ from pathlib import Path
 
 from bundle import manifest
 
+# Git refuses to make a commit without an author, and a fresh machine or a CI runner has none set.
+SNAPSHOT_AUTHOR = {
+    "GIT_AUTHOR_NAME": "pepa-workers snapshot",
+    "GIT_AUTHOR_EMAIL": "snapshot@pepa-workers.invalid",
+    "GIT_COMMITTER_NAME": "pepa-workers snapshot",
+    "GIT_COMMITTER_EMAIL": "snapshot@pepa-workers.invalid",
+}
+
 
 def head_commit():
     """The commit this repository's HEAD points at.
@@ -26,12 +34,12 @@ def working_tree_commit():
     """A commit of the working tree as it is now, made without touching HEAD, the branch or the index,
     so a development build can test work before it is committed."""
     index_file = Path(tempfile.gettempdir()) / "pepa-workers-snapshot.index"
-    environment = dict(os.environ, GIT_INDEX_FILE=str(index_file))
+    environment = dict(os.environ, GIT_INDEX_FILE=str(index_file), **SNAPSHOT_AUTHOR)
     git = ["git", "-C", str(manifest.ROOT)]
     subprocess.run(git + ["read-tree", "HEAD"], env=environment, check=True)
     subprocess.run(git + ["add", "--all"], env=environment, check=True)
     tree = subprocess.run(git + ["write-tree"], env=environment, capture_output=True, text=True, check=True)
-    made = subprocess.run(git + ["commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m", "Working tree snapshot"], capture_output=True, text=True, check=True)
+    made = subprocess.run(git + ["commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m", "Working tree snapshot"], env=environment, capture_output=True, text=True, check=True)
     index_file.unlink()
     return made.stdout.strip()
 
