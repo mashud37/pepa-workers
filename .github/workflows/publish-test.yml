@@ -1,0 +1,69 @@
+name: publish-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the bundle's dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Release gate
+        run: python manage.py check
+
+      - name: Mark the version as a test build
+        shell: python
+        run: |
+          from pathlib import Path
+          path = Path("workers.yaml")
+          text = path.read_text(encoding="utf-8")
+          version_line = [line for line in text.splitlines() if line.startswith("version:")][0]
+          version = version_line.split(":", 1)[1].strip().strip('"')
+          path.write_text(text.replace(version_line, f'version: "{version}.dev0"'), encoding="utf-8")
+          print(f"Building {version}.dev0")
+
+      - name: Build the wheel
+        run: python manage.py bundle
+
+      - name: Smoke test the wheel
+        run: python manage.py test
+
+      - name: Keep the wheel for the upload job
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/pepa-workers
+    permissions:
+      id-token: write
+    steps:
+      - name: Fetch the tested wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: dist
+
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist
