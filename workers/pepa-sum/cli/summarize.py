@@ -339,8 +339,14 @@ def _unusable(text):
     if not text:
         return "no text could be read from it"
     if len(text) < shortest:
-        return f"too short: {len(text):,} characters of text, and the shortest summarised is {shortest:,}"
+        return f"too short: {len(text):,} characters of text, and the shortest summarised is {shortest:,} (PEPA_MIN_TEXT_CHARS in Settings)"
     return ""
+
+
+def _skip_short(pdf, why):
+    """Report a paper too short to summarise as skipped, not failed: running again would not change it."""
+    ui.info(f"skip {paper_name(paper_stem(pdf.name))}: {why}")
+    items.announce("skipped", pdf.name, why)
 
 
 def _extract_paper(pdf, todo):
@@ -352,13 +358,13 @@ def _extract_paper(pdf, todo):
     Returns:
         The `pdf` and its `todo` back, plus `artifacts` holding `text`,
         `signals` and `passages`, or None with `why` saying in words why
-        the paper has no usable text.
+        the paper has no usable text, and `short` True when it has text but too little.
     """
     from extract import extract_signals, read_document, select_passages
     text = read_document(pdf)
     why = _unusable(text)
     if why:
-        return {"pdf": pdf, "todo": todo, "artifacts": None, "why": why}
+        return {"pdf": pdf, "todo": todo, "artifacts": None, "why": why, "short": bool(text)}
     signals = extract_signals(text)
     passages = select_passages(text, signals)
     return {
@@ -378,7 +384,7 @@ def _extract_to_disk(pdf, todo, idx, spool):
     Returns:
         The `pdf` and its `todo` back, plus the `path` of the pickle holding
         (text, signals, passages), or None with `why` saying in words why
-        the paper has no usable text.
+        the paper has no usable text, and `short` True when it has text but too little.
     """
     import pickle
 
@@ -386,7 +392,7 @@ def _extract_to_disk(pdf, todo, idx, spool):
     text = read_document(pdf)
     why = _unusable(text)
     if why:
-        return {"pdf": pdf, "todo": todo, "path": None, "why": why}
+        return {"pdf": pdf, "todo": todo, "path": None, "why": why, "short": bool(text)}
     signals = extract_signals(text)
     passages = select_passages(text, signals)
     path = spool / f"{idx}.pkl"
@@ -401,14 +407,15 @@ def _extract_to_spool(plans, spool, n):
     peak memory stays flat regardless of volume.
 
     Returns:
-        The `spooled` (pdf, todo, path) handles, and the `unsummarised` papers
-        as rows of the closing table.
+        The `spooled` (pdf, todo, path) handles, the `unsummarised` papers
+        as rows of the closing table, and how many were skipped as too `short`.
     """
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
     workers = min(config.local_workers(), n)
     ui.step(f"Reading {n} paper(s) locally: PDF + spaCy signals, {workers} process(es)")
     spooled, failures = [], []
+    short = 0
     sp = ProgressSpinner("reading + signals", n)
     sp.start()
     try:
@@ -423,7 +430,10 @@ def _extract_to_spool(plans, spool, n):
                     failures.append(_closing_row(pdf, f"could not be read: {e}"))
                     items.announce("failed", pdf.name, f"read failed: {e}")
                 else:
-                    if read["path"] is None:
+                    if read["path"] is None and read["short"]:
+                        _skip_short(pdf, read["why"])
+                        short += 1
+                    elif read["path"] is None:
                         failures.append(_closing_row(pdf, read["why"]))
                         items.announce("failed", pdf.name, "no extractable text")
                     else:
@@ -435,7 +445,7 @@ def _extract_to_spool(plans, spool, n):
                 + (f", {len(failures)} not summarised" if failures else ""))
     for row in failures:  # printed after the spinner closes, so the line stays clean
         ui.error(f"{row['Paper']}: {row['Why']}")
-    return {"spooled": spooled, "unsummarised": failures}
+    return {"spooled": spooled, "unsummarised": failures, "short": short}
 
 
 # ---- Parallel mode (extract across processes, then build across threads) ----
@@ -507,6 +517,7 @@ class _Pipeline:
         self.build_futs = {}
         self.done = 0
         self.unsummarised = []
+        self.short = 0
 
     def refill(self, px):
         """Submit papers for extraction until the look-ahead window is full."""
@@ -517,7 +528,7 @@ class _Pipeline:
 
     def counter(self):
         """The `[i/N]` of the paper that just finished, whether it was summarised or not."""
-        return f"[{self.done + len(self.unsummarised)}/{self.total}]"
+        return f"[{self.done + len(self.unsummarised) + self.short}/{self.total}]"
 
     def fail(self, pdf, why, sp):
         """Count one paper as not summarised and log it by name with the reason."""
@@ -534,6 +545,11 @@ class _Pipeline:
         except Exception as e:
             items.announce("failed", pdf.name, f"read failed: {e}")
             self.fail(pdf, f"could not be read: {e}", sp)
+            return
+        if read["artifacts"] is None and read["short"]:
+            _skip_short(pdf, read["why"])
+            self.short += 1
+            sp.advance()
             return
         if read["artifacts"] is None:
             items.announce("failed", pdf.name, "no extractable text")
@@ -629,7 +645,7 @@ def _run_parallel(work, out_dir, skipped):
         ui.warn("stopped: finished papers are saved; the rest were cancelled")
 
     ui.step("Done")
-    _close(f"{pipeline.done} processed, {skipped} skipped, {errors} failed", pipeline.unsummarised)
+    _close(f"{pipeline.done} processed, {skipped + pipeline.short} skipped, {errors} failed", pipeline.unsummarised)
     return 1 if errors else 0
 
 
@@ -851,6 +867,7 @@ def _run_batch(work, out_dir, skipped, wait=False):
         read = _extract_to_spool(plans_in, spool, n)
         spooled, unsummarised = read["spooled"], read["unsummarised"]
         errors = len(unsummarised)
+        skipped += read["short"]
         if not spooled:
             ui.step("Done")
             _close(f"0 processed, {skipped} skipped, {errors} failed", unsummarised)
@@ -919,6 +936,14 @@ def _not_summarised(pdf, why, detail):
     return row
 
 
+def _model_call_failed(pdf, out_dir, error):
+    """Report a paper whose model call failed, keeping any cut-off answer for a look, and return its closing-table row."""
+    saved = _maybe_log_truncated(out_dir, pdf.name, error)
+    extra = f" (partial saved to {saved})" if saved else ""
+    why = f"the model call failed: {error}{extra}"
+    return _not_summarised(pdf, why, f"{error}{extra}")
+
+
 def _run_serial(sources, out_dir, force, on_existing):
     """One paper at a time, while a single look-ahead thread reads the next paper during the
     current paper's model calls; only two papers are ever held in memory."""
@@ -926,7 +951,7 @@ def _run_serial(sources, out_dir, force, on_existing):
 
     ui.info(f"on existing: {on_existing}  ·  reading the next paper while the current "
             "one runs  ·  Ctrl-C to stop after the current paper.")
-    done = stopped = 0
+    done = stopped = short = 0
     unsummarised = []
     planned = _serial_jobs(sources, out_dir, force, on_existing)
     total = len(planned["jobs"])
@@ -937,8 +962,7 @@ def _run_serial(sources, out_dir, force, on_existing):
         pending = _submit_next(queue, out_dir, ex)
         while pending is not None:
             pdf, todo, fut = pending["pdf"], pending["todo"], pending["future"]
-            position = done + len(unsummarised) + 1
-            ui.step(f"[{position}/{total}] {paper_name(paper_stem(pdf.name))}")
+            ui.step(f"[{done + len(unsummarised) + short + 1}/{total}] {paper_name(paper_stem(pdf.name))}")
             items.announce("start", pdf.name)
             kept = [d for d in _DOCS if d not in todo]
             for d in kept:
@@ -954,6 +978,11 @@ def _run_serial(sources, out_dir, force, on_existing):
                 continue
             # Start the next paper's read now, so it runs while this paper's LLM does.
             nxt = _submit_next(queue, out_dir, ex)
+            if read["artifacts"] is None and read["short"]:
+                _skip_short(pdf, read["why"])
+                short += 1
+                pending = nxt
+                continue
             if read["artifacts"] is None:
                 unsummarised.append(_not_summarised(pdf, read["why"], "no extractable text"))
                 pending = nxt
@@ -969,15 +998,12 @@ def _run_serial(sources, out_dir, force, on_existing):
             except SystemExit:
                 raise  # configuration/endpoint errors are fatal for the whole run
             except Exception as e:
-                saved = _maybe_log_truncated(out_dir, pdf.name, e)
-                extra = f" (partial saved to {saved})" if saved else ""
-                why = f"the model call failed: {e}{extra}"
-                unsummarised.append(_not_summarised(pdf, why, f"{e}{extra}"))
+                unsummarised.append(_model_call_failed(pdf, out_dir, e))
             pending = nxt
 
     early = ", stopped early" if stopped else ""
     ui.step("Done")
-    _close(f"{done} processed, {planned['skipped']} skipped, {len(unsummarised)} failed{early}", unsummarised)
+    _close(f"{done} processed, {planned['skipped'] + short} skipped, {len(unsummarised)} failed{early}", unsummarised)
     return 1 if unsummarised else 0
 
 

@@ -32,15 +32,28 @@ def _pdfs_to_prepare(src: Path, cfg: dict, file: str | None) -> dict:
     """The PDFs this run prepares, without the ones left out, and in "every_stem" the name of every PDF in the
     folder, left-out ones included, so their texts are never taken for another paper's chapters."""
     pdfs = pdf.pdfs_in(src, cfg["scan_subfolders"])
+    found = len(pdfs)
     every_stem = {path.stem for path in pdfs}
     excluded = marks.excluded_names()
     pdfs = [p for p in pdfs if p.name not in excluded]
+    left_out = found - len(pdfs)
     only = marks.only_names()
     if only is not None:
         pdfs = [p for p in pdfs if p.name in only]
     if file:
         pdfs = [p for p in pdfs if p.name == file]
-    return {"pdfs": pdfs, "every_stem": every_stem}
+    return {"pdfs": pdfs, "every_stem": every_stem, "found": found, "left_out": left_out}
+
+
+def _why_nothing_chosen(src: Path, chosen: dict, file: str | None) -> str:
+    """Why no PDF is left to prepare, in plain words with what to do, for the run's closing line."""
+    if chosen["found"] == 0:
+        return f"There are no PDFs in {src}, so nothing can be prepared again. Put a PDF back in that folder to prepare it again."
+    if chosen["left_out"] == chosen["found"]:
+        return f"Every PDF in {src} is set to skip Prepare in the Library."
+    if file:
+        return f"{file} is not among the PDFs to prepare in {src}."
+    return f"The chosen items have no PDF in {src}, or are set to skip Prepare. Put an item's PDF back in that folder to prepare it again."
 
 
 def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
@@ -55,9 +68,10 @@ def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
     if not pdfs:
         prepared = len(categorise.scan_existing(out_dir, chosen["every_stem"])["names"]) if out_dir.is_dir() else 0
         if prepared and not file:
-            ui.ok(f"Nothing new to prepare in {src}: {prepared} prepared text files are in {out_dir.resolve()}")
+            ui.warn(_why_nothing_chosen(src, chosen, file))
+            ui.ok(f"Nothing prepared; the {prepared} prepared text files in {out_dir.resolve()} are kept.")
             return
-        raise SystemExit(f"No PDFs to prepare in {src}")
+        raise SystemExit(_why_nothing_chosen(src, chosen, file))
 
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg = dict(cfg, force=force, pdf_stems=chosen["every_stem"])
