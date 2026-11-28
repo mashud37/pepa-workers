@@ -2,7 +2,10 @@
 The console shows these estimates before every paid step.
 """
 import config
-from backends.anthropic_client import thinks
+from backends import llm
+from backends.anthropic_client import THINKING_TOKENS, thinking_room
+from backends.openai_client import ANSWERS_WITHOUT_THINKING
+from cli import ui
 
 # List prices in US dollars per million tokens at the standard rate, input then output, from Anthropic's and
 # OpenAI's price pages; a model missing here has no known price.
@@ -46,7 +49,8 @@ PRICES_PER_MILLION = {
 CHARS_PER_TOKEN = 3
 # The instructions every call sends besides the briefs.
 PROMPT_CHARS = 3000
-# Thinking is billed as output; a model that thinks is allowed this much per call at medium effort.
+# Thinking is billed as output; a model that thinks is allowed this much per call at the usual setting,
+# none when told not to think, twice as much for more.
 THINKING_TOKENS_PER_CALL = 4000
 
 
@@ -87,13 +91,14 @@ def estimate(calls, quality):
     """
     models = config.model_names()
     model = models["quality"] if quality else models["fast"]
+    thinking_share = thinking_room(model) / THINKING_TOKENS
+    if model.startswith(ANSWERS_WITHOUT_THINKING):
+        thinking_share = 0
     input_tokens = 0
     output_tokens = 0
     for call in calls:
         input_tokens += (call["input_chars"] + PROMPT_CHARS) // CHARS_PER_TOKEN
-        output_tokens += call["output_tokens"]
-        if thinks(model):
-            output_tokens += THINKING_TOKENS_PER_CALL
+        output_tokens += call["output_tokens"] + int(THINKING_TOKENS_PER_CALL * thinking_share)
     price = price_of(model)
     dollars = None
     if price is not None:
@@ -108,3 +113,62 @@ def estimate(calls, quality):
         "model": model,
         "dollars": dollars,
     }
+
+
+def approve_spending(estimate, approved):
+    """Go on, ask, or stop before the first paid call, from the estimate's dollars and the amount approved.
+
+    Args:
+        estimate: dict with "dollars" (None when the model has no list price) and "model".
+        approved: None without --approve-cost, else the amount it gave (infinity when it gave none).
+
+    Raises:
+        SystemExit: the run stops before spending.
+    """
+    dollars = estimate["dollars"]
+    model = estimate["model"]
+    if dollars == 0:
+        return
+    if dollars is None:
+        ui.warn(f"No list price on file for {model}, so the cost cannot be estimated.")
+        if approved is not None:
+            return
+        if not ui.confirm("Spend without an estimate?", default_yes=False):
+            raise SystemExit("Stopped before spending: this model has no list price on file.")
+        return
+    if approved is not None and dollars > approved:
+        raise SystemExit(f"Stopped before spending: this would cost about ${dollars:.2f}, more than the ${approved:.2f} approved.")
+    if dollars <= config.ASK_ABOVE_DOLLARS:
+        ui.info(f"Est. cost ~${dollars:.2f} ({model})")
+        return
+    ui.warn(f"Estimated cost: ~${dollars:.2f} ({model})")
+    if approved is not None:
+        return
+    if not ui.confirm("Cost exceeds threshold, proceed?", default_yes=False):
+        raise SystemExit("Stopped before spending. Run again with --approve-cost to go ahead.")
+
+
+def report_usage():
+    """Print the tokens this run used, as the provider reported them, with their cost when every model's price is known."""
+    snapshot = llm.usage_snapshot()
+    total_in = 0
+    total_out = 0
+    total_calls = 0
+    dollars = 0.0
+    priced = True
+    for model, used in snapshot.items():
+        total_in += used["input"]
+        total_out += used["output"]
+        total_calls += used["calls"]
+        price = price_of(model)
+        if price is None:
+            priced = False
+            continue
+        dollars += (used["input"] * price[0] + used["output"] * price[1]) / 1_000_000
+    if not total_calls:
+        return
+    tokens = f"{total_in:,} in + {total_out:,} out over {total_calls} calls"
+    if priced:
+        ui.info(f"est. cost ~${dollars:.2f}  ·  {tokens}  ·  estimate only, verify pricing")
+    else:
+        ui.info(f"LLM usage: {tokens} (price unknown for some models)")

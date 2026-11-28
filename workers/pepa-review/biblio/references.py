@@ -1,11 +1,11 @@
-"""Read a reference manager's export (CSL JSON, BibTeX or RIS) and find the DOI it holds for a paper.
-The OpenAlex lookup tries these DOIs before any title search.
+"""Read a reference manager's export (CSL JSON, BibTeX or RIS) and find the record it holds for a paper.
+The citation lookup takes the record's DOI or its details.
 """
 import json
 from pathlib import Path
 
-# A record matches a paper when at least this share of the paper name's title words are in its title.
-TITLE_SHARE = 0.7
+import config
+
 SUFFIXES = [
     ".json",
     ".bib",
@@ -55,12 +55,42 @@ def same_title(name_title, found):
     return max(title_share(name_title, found), title_share(found, name_title))
 
 
+def empty_record():
+    """A reference record before any field is read: authors holds surnames for matching, names the full names."""
+    return {"title": "", "doi": "", "authors": [], "names": [], "year": None, "venue": "", "type": ""}
+
+
+def year_of(text):
+    """The year a date starts with, such as 2017 from "2017/05/01", or None."""
+    digits = str(text).strip()[:4]
+    if digits.isdigit():
+        return int(digits)
+    return None
+
+
+def full_name(text):
+    """A name written "Surname, Given" turned round to "Given Surname"."""
+    surname, _, given = text.partition(",")
+    return f"{given.strip()} {surname.strip()}".strip()
+
+
 def csl_records(entries):
     """Records from CSL JSON entries, as Zotero's "CSL JSON" export and its local API give them."""
     records = []
     for entry in entries:
-        families = [author.get("family", "") for author in entry.get("author", [])]
-        records.append({"title": entry.get("title", ""), "doi": entry.get("DOI", ""), "authors": families})
+        record = empty_record()
+        record["title"] = entry.get("title", "")
+        record["doi"] = entry.get("DOI", "")
+        record["venue"] = entry.get("container-title", "")
+        record["type"] = entry.get("type", "")
+        dates = entry.get("issued", {}).get("date-parts") or [[]]
+        if dates[0]:
+            record["year"] = year_of(dates[0][0])
+        for author in entry.get("author", []):
+            family = author.get("family") or author.get("literal", "")
+            record["authors"].append(family)
+            record["names"].append(f"{author.get('given', '')} {family}".strip())
+        records.append(record)
     return records
 
 
@@ -71,17 +101,23 @@ def bibtex_value(line):
 
 
 def bibtex_record(entry):
-    """One BibTeX entry's title, DOI and author surnames, one field per line as Zotero writes it."""
-    record = {"title": "", "doi": "", "authors": []}
+    """One BibTeX entry's title, DOI, authors, year and journal, one field per line as Zotero writes it."""
+    record = empty_record()
+    record["type"] = entry.partition("{")[0].strip().lower()
     for line in entry.splitlines():
         key = line.partition("=")[0].strip().lower()
         if key == "title":
             record["title"] = bibtex_value(line)
         elif key == "doi":
             record["doi"] = bibtex_value(line)
+        elif key == "year":
+            record["year"] = year_of(bibtex_value(line))
+        elif key in ("journal", "booktitle"):
+            record["venue"] = bibtex_value(line)
         elif key == "author":
             for name in bibtex_value(line).split(" and "):
                 record["authors"].append(name.partition(",")[0].strip())
+                record["names"].append(full_name(name))
     return record
 
 
@@ -94,9 +130,9 @@ def bibtex_records(text):
 
 
 def ris_records(text):
-    """Records from an RIS export: TI or T1 the title, DO the DOI, AU each author, ER the end."""
+    """Records from an RIS export: TI or T1 the title, DO the DOI, AU each author, PY the year, JO or T2 the journal, ER the end."""
     records = []
-    record = {"title": "", "doi": "", "authors": []}
+    record = empty_record()
     for line in text.splitlines():
         tag = line[:2]
         value = line[6:].strip()
@@ -104,16 +140,23 @@ def ris_records(text):
             record["title"] = value
         elif tag == "DO":
             record["doi"] = value
+        elif tag == "TY":
+            record["type"] = value
+        elif tag in ("PY", "Y1"):
+            record["year"] = year_of(value)
+        elif tag in ("JO", "T2") and not record["venue"]:
+            record["venue"] = value
         elif tag == "AU":
             record["authors"].append(value.partition(",")[0].strip())
+            record["names"].append(full_name(value))
         elif tag == "ER":
             records.append(record)
-            record = {"title": "", "doi": "", "authors": []}
+            record = empty_record()
     return records
 
 
 def load_references(path_text):
-    """Every record of an export file, each {"title", "doi", "authors"}, or [] when no file is given.
+    """Every record of an export file, each shaped as `empty_record` gives it, or [] when no file is given.
 
     Raises:
         SystemExit: the file is missing or is not CSL JSON, BibTeX or RIS.
@@ -134,14 +177,16 @@ def load_references(path_text):
     raise SystemExit("Export from Zotero as CSL JSON, BibTeX or RIS.")
 
 
-def export_doi(work, records):
-    """The DOI an export holds for a paper, matched by title words and first author, or ""."""
+def export_record(work, records):
+    """The export's record for a paper, matched by title words and first author, with its title share added, or None."""
     authors, _, title = work.partition("_")
-    first_author = name_words(authors)[0] if name_words(authors) else ""
+    words = name_words(authors)
+    first_author = words[0] if words else ""
     for record in records:
-        if not record["doi"] or title_share(title, record["title"]) < TITLE_SHARE:
+        share = title_share(title, record["title"])
+        if share < config.TITLE_SHARE:
             continue
         surnames = " ".join(record["authors"]).lower()
         if not first_author or first_author in surnames:
-            return record["doi"].strip()
-    return ""
+            return dict(record, doi=record["doi"].strip(), share=round(share, 2))
+    return None

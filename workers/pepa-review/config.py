@@ -26,20 +26,59 @@ BIBLIO_DB  = DATA_DIR / "biblio.db"
 BIBLIO_MIN_CONFIDENCE = 0.7
 # Cosine threshold for coupling-graph edges (shared-reference adjacency)
 BIBLIO_COUPLING_THRESHOLD = 2       # min shared references to form a coupling edge
-# Weight of the citation feature channel when added to map.py (Phase 3)
-MAP_WEIGHT_CITATION = 0.15
 # Review biblio anchoring: anchors are top-tercile cited_by_count AND older-half year;
 # each anchor pairs with its nearest newer-half works (by embedding) as interlocutors.
 BIBLIO_ANCHOR_CITE_PCTL = 0.66      # citation percentile at/above which a work may anchor
 BIBLIO_INTERLOCUTOR_TOPN = 2        # newer works paired to each anchor
+# How close a found title must be to the paper's own: the share of its title words found.
+TITLE_MATCH_SHARES = {
+    "strict": 0.85,
+    "usual": 0.7,
+    "loose": 0.55,
+}
+TITLE_MATCH = os.environ.get("PEPAREVIEW_TITLE_MATCH") or "usual"
+if TITLE_MATCH not in TITLE_MATCH_SHARES:
+    raise SystemExit(f"PEPAREVIEW_TITLE_MATCH is '{TITLE_MATCH}'; use strict, usual or loose.")
+TITLE_SHARE = TITLE_MATCH_SHARES[TITLE_MATCH]
+CROSSREF_CANDIDATES = int(os.environ.get("PEPAREVIEW_CROSSREF_CANDIDATES") or "3")
 
 # Gap-check (WS2): hybrid hits retrieved per draft paragraph
 GAPS_PARA_K = 5
+GAPS_PER_SECTION = 8
+GAPS_SECTION_CHARS = int(os.environ.get("PEPAREVIEW_GAPS_SECTION_CHARS") or 3000)
+GAPS_BRIEF_CHARS = int(os.environ.get("PEPAREVIEW_GAPS_BRIEF_CHARS") or 400)
+GAPS_PARAGRAPHS = int(os.environ.get("PEPAREVIEW_GAPS_PARAGRAPHS") or 4)
 
 # Literature review (WS1)
 REVIEW_CANDIDATE_K = 40             # broad candidate pool retrieved for the outline
 REVIEW_SECTIONS_MIN = 3            # synthesised-structure section band
 REVIEW_SECTIONS_MAX = 4
+
+# Ask and search by document
+ASK_CLOSEST = 40
+SIMILAR_COUNT = 20
+PIECE_CHARS = int(os.environ.get("PEPAREVIEW_PIECE_CHARS") or 5000)
+
+# Thinking, for a model that thinks, and the most each kind of answer may write, in tokens
+THINKING_CHOICES = (
+    "off",
+    "usual",
+    "more",
+)
+THINKING = os.environ.get("PEPAREVIEW_THINKING") or "usual"
+if THINKING not in THINKING_CHOICES:
+    raise SystemExit(f"PEPAREVIEW_THINKING is '{THINKING}'; use off, usual or more.")
+MAX_TOKENS_ANSWER = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_ANSWER") or 2000)
+MAX_TOKENS_NOTES = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_NOTES") or 12000)
+MAX_TOKENS_PLAN = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_PLAN") or 1500)
+MAX_TOKENS_SECTION = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_SECTION") or 2200)
+MAX_TOKENS_GAPS = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_GAPS") or 1200)
+MAX_TOKENS_THEME = int(os.environ.get("PEPAREVIEW_MAX_TOKENS_THEME") or 1400)
+
+# A paid run whose estimate is above this many dollars asks before it spends, unless it was approved
+ASK_ABOVE_DOLLARS = int(os.environ.get("PEPAREVIEW_ASK_ABOVE_DOLLARS") or 10)
+if ASK_ABOVE_DOLLARS < 0 or ASK_ABOVE_DOLLARS > 10_000:
+    raise SystemExit(f"PEPAREVIEW_ASK_ABOVE_DOLLARS must be from 0 to 10000, not {ASK_ABOVE_DOLLARS}.")
 
 # Cap on concurrent LLM calls for per-section/per-thread fan-out
 LLM_MAX_WORKERS = 4
@@ -51,11 +90,12 @@ EMBED_MODEL_OLLAMA = "nomic-embed-text"
 
 # Corpus-map clustering (WS4): UMAP -> consensus -> c-TF-IDF
 MAP_UMAP_DIM = 10
-MAP_MIN_THREADS = 6            # thread-count band floor (silhouette is swept within the band)
-MAP_MAX_THREADS = 40           # thread-count band ceiling
-MAP_WEIGHT_DENSE = 0.6
-MAP_WEIGHT_TITLE = 0.2
-MAP_WEIGHT_LITERATURE = 0.2
+MAP_MIN_THREADS = int(os.environ.get("PEPAREVIEW_MAP_MIN_THEMES") or 6)
+MAP_MAX_THREADS = int(os.environ.get("PEPAREVIEW_MAP_MAX_THEMES") or 40)
+MAP_WEIGHT_DENSE = int(os.environ.get("PEPAREVIEW_MAP_WEIGHT_MEANING") or 60) / 100
+MAP_WEIGHT_TITLE = int(os.environ.get("PEPAREVIEW_MAP_WEIGHT_TITLE") or 20) / 100
+MAP_WEIGHT_LITERATURE = int(os.environ.get("PEPAREVIEW_MAP_WEIGHT_LITERATURE") or 20) / 100
+MAP_WEIGHT_CITATIONS = int(os.environ.get("PEPAREVIEW_MAP_WEIGHT_CITATIONS") or 15) / 100
 MAP_OUTLIER_THRESHOLD = 0.15   # min co-association to best thread; below -> cross-cutting/outlier
 MAP_MULTI_MARGIN = 0.8         # second thread listed if its profile >= margin * best
 MAP_MERGE_SIM = 0.9            # centroid cosine above which two threads may merge
@@ -64,7 +104,7 @@ MAP_MERGE_TERM_J = 0.5         # plus top-term Jaccard above which two threads m
 # Thread-level map (WS5): re-cluster the works of one thread at finer granularity
 MAP_SUB_MIN_THREADS = 2        # band floor when re-clustering a single thread's works
 MAP_SUB_MAX_THREADS = 12       # band ceiling for the sub-clustering sweep
-MAP_SMALLEST = 6               # fewest papers a list map or a detail map splits into themes
+MAP_SMALLEST = int(os.environ.get("PEPAREVIEW_MAP_SMALLEST") or 6)
 
 _ENV_OVERRIDE = {
     "corpus_dir":       "PEPAREVIEW_CORPUS_DIR",
@@ -85,6 +125,7 @@ _ENV_OVERRIDE = {
     "embed_api_key":    "PEPA_EMBED_API_KEY",
     "openalex_url":     "PEPAREVIEW_OPENALEX_URL",
     "crossref_url":     "PEPAREVIEW_CROSSREF_URL",
+    "opencitations_url": "PEPAREVIEW_OPENCITATIONS_URL",
     "zotero_url":       "PEPAREVIEW_ZOTERO_URL",
     "openalex_api_key": "OPENALEX_API_KEY",
 }
@@ -102,6 +143,7 @@ DEFAULTS = {
     "embed_provider": "gemini",
     "openalex_url": "https://api.openalex.org",
     "crossref_url": "https://api.crossref.org/works",
+    "opencitations_url": "https://api.opencitations.net/index/v2",
     "zotero_url": "http://localhost:23119/api",
 }
 

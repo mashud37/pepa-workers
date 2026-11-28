@@ -2,8 +2,8 @@
 
 Works with the literature pepa-sum has summarised: gather notes on what the literature says about a set of points,
 find works a text is missing, ask questions of the literature, map how a field clusters into
-themes, and look papers up on OpenAlex for their citations. Only the model, embedding, OpenAlex and
-Crossref calls leave the machine.
+themes, and look up each paper's citation details in Zotero, Crossref or OpenAlex. Only the model,
+embedding, OpenAlex and Crossref calls leave the machine.
 
 ## How it works
 
@@ -42,7 +42,8 @@ providers there with `backend` and `embed_provider`.
 | Answer one question about the literature | `python manage.py ask --question TEXT` |
 | Map the field into themes | `python manage.py map` |
 | Map one theme in finer detail | `python manage.py threadmap` |
-| Look papers up on OpenAlex for their citations | `python manage.py biblio fetch` |
+| Add the drawing to a map made earlier | `python manage.py place --map FILE` |
+| Look up citations in Zotero, Crossref and OpenAlex, in the order given | `python manage.py biblio fetch --zotero-local --sources zotero,own_doi,crossref,openalex_doi` |
 | Import, export or graph citation data | `python manage.py biblio ingest` (or `export`, `stats`, `network`) |
 | Show the configuration | `python manage.py config` |
 | Check dependencies | `python manage.py install` |

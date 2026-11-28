@@ -56,7 +56,7 @@ def authority_scores(min_confidence=None):
 
 
 def work_signals(min_confidence=None):
-    """Return {base: {"year": int|None, "cited_by_count": int}} for review anchoring.
+    """Return {base: {"year": int|None, "cited_by_count": int|None}} for review anchoring; None is no known count.
 
     Pulls year + citation count in one query so the review can pick anchors
     (older, highly-cited) without N per-work metadata() calls. Rows below
@@ -71,7 +71,7 @@ def work_signals(min_confidence=None):
         (threshold,)
     ).fetchall()
     con.close()
-    return {r["base"]: {"year": r["year"], "cited_by_count": r["cited_by_count"] or 0}
+    return {r["base"]: {"year": r["year"], "cited_by_count": r["cited_by_count"]}
             for r in rows}
 
 

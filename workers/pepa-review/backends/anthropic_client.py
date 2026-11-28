@@ -1,5 +1,6 @@
 """Call Claude, Anthropic's API, as the default generation backend."""
 import sys
+import threading
 import time
 
 import config
@@ -19,11 +20,49 @@ OLDER_MODELS = (
     "claude-opus-4-6",
 )
 THINKING_TOKENS = 16000
-EFFORT = "medium"
+# The effort each thinking setting asks of a model that thinks.
+EFFORT = {
+    "off": "low",
+    "usual": "medium",
+    "more": "high",
+}
+# How each model that accepts it is told not to think. Claude Opus 5.5 and Fable refuse both
+# ways, so "off" gives them the lowest effort instead, with their usual room to think.
+STOP_THINKING = {
+    "claude-sonnet-5-5": {"type": "between_tools"},
+    "claude-sonnet-5": {"type": "disabled"},
+    "claude-opus-5": {"type": "disabled"},
+    "claude-haiku-5-5": {"type": "disabled"},
+    "claude-opus-4-8": {"type": "disabled"},
+    "claude-opus-4-7": {"type": "disabled"},
+}
+# A dated model id ends in a dash and eight digits, such as -20251001.
+DATE_SUFFIX_LENGTH = 9
 
 # A reply that still reaches its limit is continued in a follow-up turn, at most this many times.
 CONTINUATIONS = 2
 CONTINUE_PROMPT = "You reached the length limit. Continue from where the text above ends, starting a new paragraph, without repeating anything and without any preamble."
+
+
+_usage_lock = threading.Lock()
+_usage = {}
+
+
+def count_usage(model, usage):
+    """Add one answer's token counts to this model's totals; a reply that reports none adds nothing."""
+    if usage is None:
+        return
+    with _usage_lock:
+        totals = _usage.setdefault(model, {"input": 0, "output": 0, "calls": 0})
+        totals["input"] += usage.input_tokens or 0
+        totals["output"] += usage.output_tokens or 0
+        totals["calls"] += 1
+
+
+def usage_snapshot():
+    """Tokens used per model in this run, as Anthropic reported them."""
+    with _usage_lock:
+        return {model: dict(totals) for model, totals in _usage.items()}
 
 
 def whole_paragraphs(text):
@@ -39,18 +78,40 @@ def thinks(model):
     return not model.startswith(OLDER_MODELS)
 
 
+def stops_thinking(model):
+    """Whether thinking is set off and this model accepts being told not to think."""
+    return config.THINKING == "off" and stop_thinking_field(model) is not None
+
+
+def stop_thinking_field(model):
+    """The field that tells this model not to think, or None when it accepts none.
+    A model matches a name alone or with a date after it, so claude-opus-5-5 never takes claude-opus-5's field."""
+    for name in STOP_THINKING:
+        if not model.startswith(name):
+            continue
+        rest = model[len(name):]
+        dated = rest.startswith("-") and len(rest) == DATE_SUFFIX_LENGTH and rest[1:].isdigit()
+        if rest == "" or dated:
+            return STOP_THINKING[name]
+    return None
+
+
+def thinking_room(model):
+    """The output tokens set aside for thinking: none for an older model or one told not to think, twice the usual for more."""
+    if not thinks(model) or stops_thinking(model):
+        return 0
+    if config.THINKING == "more":
+        return 2 * THINKING_TOKENS
+    return THINKING_TOKENS
+
+
 def _sampling(model):
-    """The extra request fields for this model: an effort for a model that thinks, none for an older one."""
-    if thinks(model):
-        return {"output_config": {"effort": EFFORT}}
-    return {}
-
-
-def _output_limit(model, answer_tokens):
-    """The output limit for this model: the answer's own room, plus room for thinking when it thinks."""
-    if thinks(model):
-        return answer_tokens + THINKING_TOKENS
-    return answer_tokens
+    """The extra request fields for this model and the thinking setting; none for an older model."""
+    if not thinks(model):
+        return {}
+    if stops_thinking(model):
+        return {"thinking": stop_thinking_field(model)}
+    return {"output_config": {"effort": EFFORT[config.THINKING]}}
 
 
 def _send(client, model, system, messages, max_tokens):
@@ -64,12 +125,13 @@ def _send(client, model, system, messages, max_tokens):
         try:
             with client.messages.stream(
                 model=model,
-                max_tokens=_output_limit(model, max_tokens),
+                max_tokens=max_tokens + thinking_room(model),
                 system=system,
                 messages=messages,
                 extra_body=_sampling(model),
             ) as stream:
                 msg = stream.get_final_message()
+            count_usage(model, msg.usage)
             if msg.stop_reason == "refusal":
                 raise SystemExit("The model declined to answer this request.")
             text = "".join(b.text for b in msg.content if b.type == "text")

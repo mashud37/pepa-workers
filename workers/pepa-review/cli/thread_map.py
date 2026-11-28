@@ -7,11 +7,11 @@ import re
 import numpy as np
 
 import config
+from cli import costs, ui
 from cli import map as map_cmd
-from cli import ui
 
 
-def run(map_file=None, thread=None, only_estimate=False):
+def run(map_file=None, thread=None, only_estimate=False, approved=None):
     sidecar = _resolve_map(map_file)
     if not sidecar:
         return
@@ -25,9 +25,11 @@ def run(map_file=None, thread=None, only_estimate=False):
     index = _index_by_base()
     records_by_base = index["by_base"]
     index_model = index["model"]
+    estimate = _estimate(chosen, records_by_base)
     if only_estimate:
-        print(json.dumps(_estimate(chosen, records_by_base)))
+        print(json.dumps(estimate))
         return
+    costs.approve_spending(estimate, approved)
     total = len(chosen)
     mapped = 0
     for i, t in enumerate(chosen, 1):
@@ -41,23 +43,25 @@ def run(map_file=None, thread=None, only_estimate=False):
             continue
         mapped += 1
         slug = map_cmd.slug_of(t["name"])
-        map_cmd.build_map(
-            records, np.array(vecs, dtype=float),
-            title=f"Detail map: {t['name']}",
-            stem=f"thread_map_{slug}",
-            index_model=index_model,
-            min_threads=config.MAP_SUB_MIN_THREADS,
-            max_threads=config.MAP_SUB_MAX_THREADS,
-            source=source_name,
-        )
+        map_cmd.build_map(records, np.array(vecs, dtype=float), {
+            "title": f"Detail map: {t['name']}",
+            "stem": f"thread_map_{slug}",
+            "index_model": index_model,
+            "n_threads": None,
+            "min_threads": config.MAP_SUB_MIN_THREADS,
+            "max_threads": config.MAP_SUB_MAX_THREADS,
+            "source": source_name,
+            "group_by": "themes",
+        })
     if mapped == 0:
         raise SystemExit(f"No theme here has the {config.MAP_SMALLEST} papers a detail map needs.")
+    costs.report_usage()
 
 
 def _estimate(chosen, records_by_base):
-    """The cost of mapping each chosen thread in detail, added up."""
+    """The estimated cost of mapping each chosen thread in detail, added up."""
     band = {"min": config.MAP_SUB_MIN_THREADS, "max": config.MAP_SUB_MAX_THREADS}
-    total = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "model": "", "dollars": 0.0, "papers": 0, "upto": True}
+    total = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "model": "", "dollars": 0.0, "papers": 0}
     for t in chosen:
         bases = list(dict.fromkeys(t["bases"] + t.get("also_bases", [])))
         records = _gather(bases, records_by_base)["records"]

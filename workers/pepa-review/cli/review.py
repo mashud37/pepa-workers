@@ -19,32 +19,45 @@ import config
 from backends import llm
 from backends import prompt as prompts
 from cli import costs, items, progress, ui
-from corpus.metadata import display_label, list_bases, work_list
+from corpus import read_parts
+from corpus.metadata import list_bases, work_list
+from paper_names import paper_name
 
-FOLLOW_TOKENS = 12000
-PLAN_TOKENS = 1500
-SECTION_TOKENS = 2200
+# The run choices a caller may leave out, such as the interactive menu.
+RUN_DEFAULTS = {
+    "read": "brief",
+    "candidates": config.REVIEW_CANDIDATE_K,
+    "sections": None,
+    "cite": "author-year",
+    "approved": None,
+}
 
 
-def review_estimate(outline_file, list_file, structure):
-    """The cost of a review: the outline and every chosen brief go into each quality call, an upper bound."""
-    from index.store import checked_index
-    records = checked_index()["records"]
-    if list_file:
-        wanted = set(list_bases(list_file))
-        records = [record for record in records if record["base"] in wanted]
+def reading_how(read):
+    """How each chosen paper is read for the notes: the parts named, whole."""
+    return {"parts": read_parts.parse_parts(read), "question": "", "passages": 0, "brief_chars": None}
+
+
+def review_estimate(options):
+    """The estimated cost of a review: the outline and every chosen paper's reading go into each quality call."""
+    how = reading_how(options["read"])
+    if options["list_file"]:
+        reading = read_parts.read_papers(list_bases(options["list_file"]), how)
+        papers = len(reading["papers"])
+        papers_chars = read_parts.reading_chars(reading)
     else:
-        records = records[:config.REVIEW_CANDIDATE_K]
+        papers = options["candidates"]
+        papers_chars = papers * read_parts.mean_reading_chars(how)
+    outline_file = options["outline_file"]
     outline_chars = len(Path(outline_file).read_text(encoding="utf-8")) if outline_file else 0
-    input_chars = outline_chars + len(records) * costs.brief_chars_mean(records)
-    calls = [{"input_chars": input_chars, "output_tokens": FOLLOW_TOKENS}]
-    if structure != "follow":
-        calls = [{"input_chars": input_chars, "output_tokens": PLAN_TOKENS}]
-        for _ in range(config.REVIEW_SECTIONS_MAX):
-            calls.append({"input_chars": input_chars, "output_tokens": SECTION_TOKENS})
+    input_chars = outline_chars + papers_chars
+    calls = [{"input_chars": input_chars, "output_tokens": config.MAX_TOKENS_NOTES}]
+    if (options["structure"] or "synthesise") != "follow":
+        calls = [{"input_chars": input_chars, "output_tokens": config.MAX_TOKENS_PLAN}]
+        for _ in range(options["sections"] or config.REVIEW_SECTIONS_MAX):
+            calls.append({"input_chars": input_chars, "output_tokens": config.MAX_TOKENS_SECTION})
     result = costs.estimate(calls, quality=True)
-    result["papers"] = len(records)
-    result["upto"] = True
+    result["papers"] = papers
     return result
 
 
@@ -52,15 +65,18 @@ def run(options):
     """Gather literature notes and write them to output/.
 
     Args:
-        options: "outline_file", "auto", "list_file", "structure", "only_estimate" and "output_name", as manage.py parses them.
+        options: "outline_file", "auto", "list_file", "structure", "read", "candidates", "sections",
+            "cite", "only_estimate", "output_name" and "approved", as manage.py parses them.
     """
-    outline_file = options["outline_file"]
+    options = dict(RUN_DEFAULTS, **options)
     list_file = options["list_file"]
-    structure = options["structure"]
     auto = options["auto"]
+    estimate = review_estimate(options)
     if options["only_estimate"]:
-        print(json.dumps(review_estimate(outline_file, list_file, structure or "synthesise")))
+        print(json.dumps(estimate))
         return
+    costs.approve_spending(estimate, options["approved"])
+    how = reading_how(options["read"])
     ui.header("Literature notes")
     items.stage("Choosing the papers")
 
@@ -71,7 +87,7 @@ def run(options):
     if not works:
         raise SystemExit("No papers found in corpus. Check CORPUS_DIR configuration.")
 
-    outline_result = _get_outline(outline_file)
+    outline_result = _get_outline(options["outline_file"])
     outline = outline_result["text"]
     outline_stem = outline_result["stem"]
     if not outline:
@@ -81,40 +97,43 @@ def run(options):
     if list_file:
         selected = _list_select(works, list_file)
     else:
-        selected = _select(outline, auto, works)
+        selected = _select(outline, auto, works, options["candidates"])
     if not selected:
         raise SystemExit("No works selected.")
     ui.ok(f"selected: {len(selected)} works")
 
-    mode = structure or ("synthesise" if auto else _ask_mode())
+    mode = options["structure"] or ("synthesise" if auto else _ask_mode())
+    items.stage(f"Reading {len(selected)} papers")
+    selected = _read_selected(selected, how)
     debates = _biblio_debates(selected) if config.use_biblio() else None
-    sig = debates["sig"] if debates else None
+    job = {"outline": outline, "cite": options["cite"], "sections": options["sections"], "debates": debates}
 
     if mode == "follow":
-        review_text = _draft_follow(outline, selected, _debate_block_global(debates))
+        review_text = _draft_follow(job, selected)
     else:
-        review_text = _draft_synthesise(outline, selected, debates)
+        review_text = _draft_synthesise(job, selected)
 
     output_name = options["output_name"]
     if output_name is None:
         output_name = f"review_{outline_stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-    out_path = _write_review(review_text, selected, sig, Path(output_name).name)
+    out_path = _write_review(review_text, selected, job, Path(output_name).name)
     ui.ok(f"saved to {out_path}")
     ui.rule()
     print(review_text, file=sys.stderr)
     print(out_path)
+    costs.report_usage()
 
 
 # ---- Selection (map-driven, interactive) ----
 
-def _select(outline, auto, works):
+def _select(outline, auto, works, candidate_count):
     from index.store import retrieve
 
     if not auto:
         menu = ui.menu("Work selection", [
             ("Map-guided",        "group relevant works into themes, refine by feedback"),
             ("Search by keyword", "filter by author surname or title keyword, then pick"),
-            ("Import list",       "load stems exported from pepa-reader"),
+            ("Import list",       "load stems exported from pepa-read or the console"),
         ])
         if menu == 1:
             return _keyword_select(works)
@@ -128,7 +147,7 @@ def _select(outline, auto, works):
     sp = progress.StepSpinner("retrieving candidates")
     sp.start()
     try:
-        candidates = retrieve(query, k=config.REVIEW_CANDIDATE_K)
+        candidates = retrieve(query, k=candidate_count)
         sp.done(f"{len(candidates)} candidates")
     except SystemExit:
         sp.done("error")
@@ -149,7 +168,7 @@ def _select(outline, auto, works):
         query = f"{query}\n{fb}"
         sp = progress.StepSpinner("re-querying")
         sp.start()
-        candidates = retrieve(query, k=config.REVIEW_CANDIDATE_K)
+        candidates = retrieve(query, k=candidate_count)
         sp.done(f"{len(candidates)} candidates")
         sp = progress.StepSpinner("grouping")
         sp.start()
@@ -226,7 +245,7 @@ def _show_groups(groups):
     for g in groups:
         ui.info(f"▸ {g['name']}  ({len(g['records'])})")
         for r in g["records"]:
-            print(f"      - {display_label(r)}", file=sys.stderr)
+            print(f"      - {paper_name(r['base'])}", file=sys.stderr)
 
 
 def _keyword_select(works):
@@ -244,7 +263,7 @@ def _keyword_select(works):
         print(file=sys.stderr)
         for i, w in enumerate(matches, 1):
             mark = "✓" if w["base"] in selected_bases else " "
-            print(f"  [{i}] {mark} {display_label(w)}", file=sys.stderr)
+            print(f"  [{i}] {mark} {paper_name(w['base'])}", file=sys.stderr)
         raw = ui.ask("Add numbers (comma-separated, blank to skip)")
         if not raw:
             continue
@@ -269,31 +288,38 @@ def _add_matches_by_number(raw, matches, selected, selected_bases):
             continue
         selected.append(matches[idx])
         selected_bases.add(matches[idx]["base"])
-        ui.ok(f"Added: {matches[idx]['authors']}")
+        ui.ok(f"Added: {paper_name(matches[idx]['base'])}")
 
 
 def _list_select(works, list_file):
-    """Load a plain-text stem list (one `base` per line, as exported by pepa-reader)."""
-    path = Path(list_file)
-    if not path.exists():
-        raise SystemExit(f"File not found: {list_file}")
-    stems = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
-    stems = [s for s in stems if s and not s.startswith("#")]
-    if not stems:
-        raise SystemExit(f"No stems found in {list_file}")
-
+    """Every paper in a literature list, none dropped: one without a summary is still read from the parts it has."""
+    stems = list_bases(list_file)
     by_base = {w["base"]: w for w in works}
     selected = []
-    for s in stems:
-        w = by_base.get(s)
-        if w is None:
-            ui.warn(f"No work matches stem '{s}', skipping")
-            continue
-        selected.append(w)
-    if not selected:
-        raise SystemExit("None of the listed stems matched a work in the corpus.")
-    ui.ok(f"matched {len(selected)}/{len(stems)} stems")
+    for stem in stems:
+        work = by_base.get(stem)
+        if work is None:
+            authors, _, title = stem.partition("_")
+            work = {"base": stem, "authors": authors, "title": title or stem}
+            ui.warn(f"{paper_name(stem)}: no summary in pepa-sum's output")
+        selected.append(work)
+    ui.ok(f"{len(selected)} papers listed in {Path(list_file).name}")
     return _attach_briefs(selected)
+
+
+def _read_selected(selected, how):
+    """The chosen works with what is read of each added: its "name", "number", "text" and "missing" parts."""
+    bases = []
+    for work in selected:
+        bases.append(work["base"])
+    reading = read_parts.read_papers(bases, how)
+    read_parts.report_reading(reading)
+    merged = []
+    for work, paper in zip(selected, reading["papers"]):
+        record = dict(work)
+        record.update(paper)
+        merged.append(record)
+    return merged
 
 
 # ---- Structure mode ----
@@ -306,17 +332,17 @@ def _ask_mode():
     return "follow" if choice == 0 else "synthesise"
 
 
-def _draft_follow(outline, selected, debate_block):
-    briefs = _format_briefs(selected)
-    if debate_block:
-        briefs = debate_block + briefs
+def _draft_follow(job, selected):
+    briefs = prompts.papers_block(selected, job["cite"])
+    if job["debates"] and job["debates"]["anchor_recs"]:
+        briefs = _wrap_debate(_debate_lines(job["debates"], only=None)) + briefs
     items.stage("Writing the notes")
     sp = progress.StepSpinner("writing notes (following your points)")
     sp.start()
     try:
-        text = llm.complete(prompts.review_system(),
-                            prompts.review_prompt(outline, briefs),
-                            max_tokens=FOLLOW_TOKENS, quality=True)
+        text = llm.complete(prompts.review_system(job["cite"]),
+                            prompts.review_prompt(job["outline"], briefs),
+                            max_tokens=config.MAX_TOKENS_NOTES, quality=True)
         sp.done("done")
         return text
     except Exception as e:
@@ -324,21 +350,22 @@ def _draft_follow(outline, selected, debate_block):
         raise SystemExit(str(e))
 
 
-def _draft_synthesise(outline, selected, debates):
+def _draft_synthesise(job, selected):
     ui.step("Gathering notes by thread")
     ui.info("  · 1/2  Plan the threads")
     ui.info("  · 2/2  Write each thread in parallel")
 
     terms = _candidate_terms(selected)
+    fewest = job["sections"] or config.REVIEW_SECTIONS_MIN
+    most = job["sections"] or config.REVIEW_SECTIONS_MAX
     items.stage("Planning the sections")
     sp = progress.StepSpinner("planning structure")
     sp.start()
     try:
         plan = llm.complete(
             prompts.review_plan_system(),
-            prompts.review_plan_prompt(outline, _format_briefs(selected), terms,
-                                       config.REVIEW_SECTIONS_MIN, config.REVIEW_SECTIONS_MAX),
-            max_tokens=PLAN_TOKENS, quality=True)
+            prompts.review_plan_prompt(job["outline"], prompts.papers_block(selected, job["cite"]), terms, fewest, most),
+            max_tokens=config.MAX_TOKENS_PLAN, quality=True)
         sp.done("planned")
     except Exception as e:
         sp.done("error")
@@ -347,10 +374,11 @@ def _draft_synthesise(outline, selected, debates):
     sections = _parse_plan(plan)
     if not sections:
         ui.warn("could not parse a structure: drafting in one pass")
-        return _draft_follow(outline, selected, _debate_block_global(debates))
+        return _draft_follow(job, selected)
 
     for s in sections:
         s["records"] = _works_for_section(s, selected)
+    sections = _place_unplaced(sections, selected)
 
     total = len(sections)
     counter = count(1)
@@ -360,7 +388,7 @@ def _draft_synthesise(outline, selected, debates):
     sp = progress.StepSpinner(f"drafting [0/{total}]")
     sp.start()
     try:
-        draft_one = partial(_draft_section_with_progress, debates=debates,
+        draft_one = partial(_draft_section_with_progress, job=job,
                             sp=sp, counter=counter, total=total)
         with ThreadPoolExecutor(max_workers=min(config.LLM_MAX_WORKERS, total)) as pool:
             drafts = list(pool.map(draft_one, sections))
@@ -371,22 +399,22 @@ def _draft_synthesise(outline, selected, debates):
     return "\n\n".join(drafts)
 
 
-def _draft_section_with_progress(section, debates, sp, counter, total):
+def _draft_section_with_progress(section, job, sp, counter, total):
     items.announce("start", section["title"])
-    result = _draft_one_section(section, debates)
+    result = _draft_one_section(section, job)
     items.announce("ok", section["title"], f"{len(result.split())} words")
     done = next(counter)
     sp._label = f"drafting [{done}/{total}]"
     return result
 
 
-def _draft_one_section(section, debates):
+def _draft_one_section(section, job):
     return llm.complete(
-        prompts.review_section_system(),
+        prompts.review_section_system(job["cite"]),
         prompts.review_section_prompt(section["title"], section.get("covers", ""),
-                                      _format_briefs(section["records"]),
-                                      _debate_block(section["records"], debates)),
-        max_tokens=SECTION_TOKENS, quality=True)
+                                      prompts.papers_block(section["records"], job["cite"]),
+                                      _debate_block(section["records"], job["debates"])),
+        max_tokens=config.MAX_TOKENS_SECTION, quality=True)
 
 
 def _parse_plan(text):
@@ -407,11 +435,41 @@ def _field(block, name):
     return m.group(1).strip() if m else ""
 
 
+def _named_in(record, works_line):
+    """Whether the plan's works line names this work: by its number in brackets, or by an author surname of four letters or more."""
+    if f"[{record['number']}]" in works_line:
+        return True
+    surnames = record.get("authors", "") + " " + record["name"].partition(", ")[0]
+    for surname in surnames.split():
+        if surname.isalpha() and len(surname) > 3 and surname.lower() in works_line:
+            return True
+    return False
+
+
 def _works_for_section(section, selected):
     works_line = section.get("works", "").lower()
-    matched = [r for r in selected
-               if any(len(s) > 3 and s.lower() in works_line for s in r["authors"].split())]
+    matched = []
+    for record in selected:
+        if _named_in(record, works_line):
+            matched.append(record)
     return matched if len(matched) >= 2 else list(selected)
+
+
+def _place_unplaced(sections, selected):
+    """Give every work the plan placed in no section to each section, so every chosen work is used."""
+    placed = set()
+    for section in sections:
+        for record in section["records"]:
+            placed.add(record["base"])
+    unplaced = []
+    for record in selected:
+        if record["base"] not in placed:
+            unplaced.append(record)
+            ui.info(f"placed in no section by the plan, so given to every section: {record['name']}")
+    widened = []
+    for section in sections:
+        widened.append(dict(section, records=section["records"] + unplaced))
+    return widened
 
 
 # ---- Biblio anchoring ----
@@ -419,8 +477,14 @@ def _works_for_section(section, selected):
 def _biblio_debates(selected):
     from biblio import store
     sig = store.work_signals()
-    rows = [(r, sig[r["base"]]) for r in selected
-            if r["base"] in sig and sig[r["base"]].get("year")]
+    rows = []
+    for record in selected:
+        signal = sig.get(record["base"])
+        if signal is None or not signal.get("year"):
+            continue
+        if signal["cited_by_count"] is None:
+            continue
+        rows.append((record, signal))
     if len(rows) < 4:
         return {"sig": sig, "anchor_recs": [], "pairs": {}}
 
@@ -451,12 +515,6 @@ def _debate_block(section_records, debates):
     return _wrap_debate(lines)
 
 
-def _debate_block_global(debates):
-    if not debates or not debates["anchor_recs"]:
-        return ""
-    return _wrap_debate(_debate_lines(debates, only=None))
-
-
 def _debate_lines(debates, only):
     lines = []
     for a in debates["anchor_recs"]:
@@ -465,8 +523,8 @@ def _debate_lines(debates, only):
         inter = debates["pairs"].get(a["base"], [])
         if not inter:
             continue
-        names = "; ".join(r["authors"] for r in inter)
-        lines.append(f"- {a['authors']} (foundational, highly cited) ↔ {names} (more recent): "
+        names = "; ".join(r["name"] for r in inter)
+        lines.append(f"- {a['name']} (foundational, highly cited) ↔ {names} (more recent): "
                      f"stage how the recent work extends or contests it.")
     return lines
 
@@ -497,19 +555,6 @@ def _candidate_terms(selected):
         return cluster.ctfidf({0: list(range(len(texts)))}, texts, top_n=12).get(0, [])
     except Exception:
         return []
-
-
-def _format_briefs(hits):
-    parts = []
-    for h in hits:
-        parts.append(
-            f"### {h.get('authors', '')}: {h.get('title', '')}\n"
-            f"**Question:** {h.get('question', '')}\n\n"
-            f"**Arguments:** {h.get('arguments_text', '')}\n\n"
-            f"**Conclusions:** {h.get('conclusions', '')}\n\n"
-            f"**Literature drawn on:** {h.get('literature', '')}"
-        )
-    return "\n\n---\n\n".join(parts)
 
 
 # ---- Outline input ----
@@ -632,15 +677,17 @@ def _parse_map_threads(path):
 
 # ---- Output ----
 
-def _write_review(text, selected, sig, file_name):
-    """Write the review with the works it drew on, and those works' names beside it in a .json of the same name."""
+def _write_review(text, selected, job, file_name):
+    """Write the review with the works it drew on, numbered when cited by number, and their stems in a .json of the same name."""
     out = config.OUTPUT_DIR / file_name
+    sig = job["debates"]["sig"] if job["debates"] else {}
     rows = []
     for w in selected:
-        line = f"- {w['authors']} - {w['title']}"
-        if sig and w["base"] in sig and sig[w["base"]].get("year"):
-            s = sig[w["base"]]
-            line += f" ({s['year']} · {s['cited_by_count']} cites)"
+        line = f"- {w['name']}"
+        if job["cite"] == "numbered":
+            line = f"- [{w['number']}] {w['name']}"
+        if w["base"] in sig and sig[w["base"]]["cited_by_count"] is not None:
+            line += f" ({sig[w['base']]['cited_by_count']} cites)"
         rows.append(line)
     footer = "\n\n---\n\n## Works drawn on\n\n" + "\n".join(rows) + "\n"
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

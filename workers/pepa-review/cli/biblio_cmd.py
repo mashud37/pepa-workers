@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 
 import config
-from cli import progress, ui
+from cli import costs, progress, ui
 
 
 def run(subcmd, options=None):
@@ -41,21 +41,38 @@ def run(subcmd, options=None):
 
 def _fetch(options):
     from biblio import fetch
+    plan = fetch.plan_of(options.get("sources"), options.get("details") or "zotero-openalex", options.get("links") or "on", options.get("paid_search"))
+    if options.get("only_estimate"):
+        zotero = _zotero_records(options, plan, False)
+        print(json.dumps(fetch.fetch_estimate(plan, zotero["records"], options.get("force"))))
+        return
+    zotero = _zotero_records(options, plan, True)
+    costs.approve_spending(fetch.fetch_estimate(plan, zotero["records"], options.get("force")), options.get("approved"))
+    fetch.fetch(plan, zotero, options.get("force"))
+
+
+def _zotero_records(options, plan, refresh):
+    """The Zotero records a lookup can use, with a line saying where they came from or why there are none.
+
+    Args:
+        refresh: True to bring the kept copy of the running Zotero app up to date first.
+    """
     from biblio.references import load_references
     from biblio.zotero import update_copy, zotero_records
-    if options.get("only_estimate"):
-        records = zotero_records() if options.get("zotero_local") else load_references(options.get("zotero"))
-        print(json.dumps(fetch.fetch_estimate(records, options.get("force"))))
-        return
+    if "zotero" not in plan["sources"]:
+        return {"records": [], "words": "Zotero: not read, since it is not among the sources"}
     if options.get("zotero_local"):
-        try:
-            update_copy()
-        except SystemExit as reason:
-            ui.warn(f"{reason} Using the Zotero copy kept from the last read.")
+        update = {"read": True, "words": ""}
+        if refresh:
+            update = update_copy()
         records = zotero_records()
-    else:
-        records = load_references(options.get("zotero"))
-    fetch.fetch(records, options.get("force"), options.get("paid_search"))
+        if update["read"]:
+            return {"records": records, "words": f"Zotero: read, {len(records):,} items"}
+        return {"records": records, "words": f"Zotero: not read. {update['words']} Using the copy kept from the last read, {len(records):,} items."}
+    if options.get("zotero"):
+        records = load_references(options["zotero"])
+        return {"records": records, "words": f"Zotero: read the export {Path(options['zotero']).name}, {len(records):,} items"}
+    return {"records": [], "words": "Zotero: not read, since neither the running app (--zotero-local) nor an export file (--zotero FILE) was given"}
 
 
 def _report_ingest_progress(sp, i, total, label):

@@ -13,3 +13,12 @@ def complete(system, prompt, max_tokens=DEFAULT_MAX_TOKENS, quality=False):
         return openai_client.complete(system, prompt, max_tokens, model)
     from backends import anthropic_client
     return anthropic_client.complete(system, prompt, max_tokens=max_tokens, model=model)
+
+
+def usage_snapshot():
+    """Tokens used per model in this run, as the provider reported them."""
+    if config.backend() == "openai-compatible":
+        from backends import openai_client
+        return openai_client.usage_snapshot()
+    from backends import anthropic_client
+    return anthropic_client.usage_snapshot()

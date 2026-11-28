@@ -9,6 +9,7 @@ import config
 from corpus.metadata import work_list
 from corpus.parse_sum import parse_sum
 from index.embeddings import embed
+from paper_names import paper_name
 
 _CHECKPOINT_EVERY = 100
 RETRIEVE_TOP_K = 8
@@ -33,6 +34,14 @@ def build_index(force=False, progress_cb=None, status_cb=None, done_cb=None):
     """
     existing = load_index() or {}
     to_index = works_to_index(force)
+    kept = without_gone_works(existing)
+    if kept["dropped"]:
+        existing = dict(existing, records=kept["records"], vectors=kept["vectors"])
+        if status_cb:
+            status_cb(f"dropping {kept['dropped']} papers whose summaries are gone")
+        if not to_index:
+            _write_index(existing["records"], existing["vectors"], existing.get("model", ""))
+            write_related(existing["records"], existing["vectors"])
 
     if not to_index:
         if existing.get("records") and not VECTORS_FILE.exists():
@@ -71,6 +80,20 @@ def build_index(force=False, progress_cb=None, status_cb=None, done_cb=None):
         status_cb("finding related papers")
     write_related(records, vectors)
     return {"n_records": len(records), "model_used": model}
+
+
+def without_gone_works(existing):
+    """The index's records and vectors without the papers whose summaries no longer exist, and how many were dropped."""
+    present = set()
+    for work in work_list():
+        present.add(work["base"])
+    records = []
+    vectors = []
+    for record, vector in zip(existing.get("records", []), existing.get("vectors", [])):
+        if record["base"] in present:
+            records.append(record)
+            vectors.append(vector)
+    return {"records": records, "vectors": vectors, "dropped": len(existing.get("records", [])) - len(records)}
 
 
 def works_to_index(force=False):
@@ -122,8 +145,9 @@ def _embed_new_works(to_index, base_records, base_vectors, progress_cb, done_cb)
     """
     new_records, new_vectors, model = [], [], ""
     for i, work in enumerate(to_index):
+        name = paper_name(work["base"])
         if progress_cb:
-            progress_cb(i + 1, len(to_index), work["authors"])
+            progress_cb(i + 1, len(to_index), name)
         parsed = parse_sum(work["sum_path"])
         text = _brief_text(parsed)
         embedded = embed([text])
@@ -144,7 +168,7 @@ def _embed_new_works(to_index, base_records, base_vectors, progress_cb, done_cb)
         })
         new_vectors.append(vecs[0])
         if done_cb:
-            done_cb(work["authors"])
+            done_cb(name)
 
         if (i + 1) % _CHECKPOINT_EVERY == 0:
             _write_index(base_records + new_records, base_vectors + new_vectors, model)

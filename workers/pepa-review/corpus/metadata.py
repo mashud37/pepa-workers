@@ -23,13 +23,6 @@ def work_list():
     return sorted(works, key=lambda w: w["authors"].lower())
 
 
-def display_label(work):
-    title = work["title"]
-    if len(title) > 60:
-        title = title[:57] + "..."
-    return f"{work['authors']}: {title}"
-
-
 def list_bases(list_file):
     """The paper names in a literature list file: one per line, blank lines and # comments skipped."""
     path = Path(list_file)

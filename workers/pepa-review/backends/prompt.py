@@ -1,14 +1,105 @@
 """Per-workstream prompt builders."""
 
 MAX_CLUSTER_WORKS = 20
+CITE_STYLES = (
+    "author-year",
+    "author-year-title",
+    "numbered",
+)
+CITE_RULES = {
+    "author-year": "Cite a work by the part of its heading before the first comma, its authors and year, as in (Alaimo & Kallinikos 2017).",
+    "author-year-title": "Cite a work by its whole heading, as in (Alaimo & Kallinikos 2017, Objects, metrics and practices).",
+    "numbered": "Cite a work by the number before its heading, each in its own brackets, as in [1] or [1][3]. Do not write a list of sources: one is added after your text.",
+}
+ONLY_THESE_PAPERS = (
+    "Work only from the papers given below: do not draw on other works or on general knowledge of "
+    "the field, and say plainly when the papers do not answer the question."
+)
+CHOSEN_ON_PURPOSE = (
+    "The scholar picked what to discuss on purpose and their library holds much more, so never remark on "
+    "how many papers you were given or on what else the library may hold. Take what the papers say from "
+    "the text given below only, and say plainly when it does not answer the question. When the scholar "
+    "asks what to do with the work (how to build on it, test it, criticise it or use it in their own), "
+    "reason freely and make clear which part is the paper's and which is your suggestion."
+)
+ASK_ONE_PAPER = (
+    "You are in a conversation with a scholar about one paper they chose to discuss: its argument, "
+    f"method, evidence, limits and uses. {CHOSEN_ON_PURPOSE}"
+)
+ASK_CHOSEN_PAPERS = (
+    "You are in a conversation with a scholar about the {count} papers they chose to discuss. Answer "
+    "about each paper where the question is about one, and compare them where it is about several. "
+    f"{CHOSEN_ON_PURPOSE}"
+)
+ASK_LIBRARY = (
+    "You are a research guide helping a scholar think through what their library says. The papers below "
+    "are the ones in the library closest to the question, not the whole library. "
+    f"{ONLY_THESE_PAPERS} Identify themes and tensions across the papers and point to the ones that matter."
+)
 
 
-def review_system():
+def papers_block(papers, cite):
+    """The papers' readings, each under its name, numbered when works are cited by number."""
+    blocks = []
+    for paper in papers:
+        heading = paper["name"]
+        if cite == "numbered":
+            heading = f"[{paper['number']}] {heading}"
+        text = paper["text"] or "(none of the parts asked for exists for this paper)"
+        blocks.append(f"### {heading}\n{text}")
+    return "\n\n---\n\n".join(blocks)
+
+
+def source_list(text, papers):
+    """The numbered list of sources to follow a text: the papers it cites as [n], or every paper when it cites none that way."""
+    cited = []
+    for paper in papers:
+        if f"[{paper['number']}]" in text:
+            cited.append(paper)
+    if not cited:
+        cited = papers
+    lines = []
+    for paper in cited:
+        lines.append(f"[{paper['number']}] {paper['name']}")
+    return "Sources\n\n" + "\n".join(lines)
+
+
+def ask_system(cite, follow_ups, chosen):
+    """The system prompt for one question.
+
+    Args:
+        cite: one of CITE_STYLES.
+        follow_ups: whether the answer ends with suggested questions.
+        chosen: how many papers the scholar picked to talk about, or 0 when the closest papers in the library were found for the question.
+    """
+    if chosen == 0:
+        setting = ASK_LIBRARY
+    elif chosen == 1:
+        setting = ASK_ONE_PAPER
+    else:
+        setting = ASK_CHOSEN_PAPERS.format(count=chosen)
+    rules = f"{setting} {CITE_RULES[cite]}"
+    if follow_ups:
+        return rules + " End with 2 or 3 suggested follow-up questions."
+    return rules + " Do not suggest follow-up questions."
+
+
+def ask_prompt(question, papers_text, history, words):
+    hist_block = f"THE CONVERSATION SO FAR:\n{history}\n\n" if history else ""
+    return (
+        f"{hist_block}"
+        f"THE PAPERS:\n{papers_text}\n\n"
+        f"QUESTION:\n{question}\n\n"
+        f"Answer the question from the papers above only, in about {words} words."
+    )
+
+
+def review_system(cite):
     return (
         "You are a research assistant helping a scholar explore what their library says about the "
         "points they are thinking through. Write notes to think with, not a finished literature "
         "review: clear, analytical prose that synthesises arguments across sources rather than "
-        "summarising them one by one. Cite works inline as (AuthorLastname Year-or-keyword). "
+        f"summarising them one by one. Work only from the works given. {CITE_RULES[cite]} "
         "Show where works agree, diverge, and complement each other, and what stays open."
     )
 
@@ -16,7 +107,7 @@ def review_system():
 def review_prompt(outline, briefs_text):
     return (
         f"THE SCHOLAR'S POINTS:\n{outline}\n\n"
-        f"SELECTED WORKS (sum_ briefs):\n{briefs_text}\n\n"
+        f"SELECTED WORKS (what is read of each):\n{briefs_text}\n\n"
         "Follow the points in order: treat each numbered point, heading, or paragraph marker "
         "as its own part with its own `##` heading. Do not collapse them into a single part. "
         "Under each, set out what the works say about that point, where they agree and differ, "
@@ -39,7 +130,7 @@ def review_plan_prompt(outline, briefs_text, terms, n_min, n_max):
     terms_block = f"DISTINCTIVE TERMS ACROSS THE WORKS (c-TF-IDF): {', '.join(terms)}\n\n" if terms else ""
     return (
         f"USER PROMPT / ROUGH OUTLINE:\n{outline}\n\n"
-        f"SELECTED WORKS (sum_ briefs):\n{briefs_text}\n\n"
+        f"SELECTED WORKS (what is read of each):\n{briefs_text}\n\n"
         f"{terms_block}"
         f"First name the key terms and the central tensions in this literature. Then map them "
         f"into {n_min} to {n_max} overarching sections that together structure notes answering "
@@ -48,17 +139,17 @@ def review_plan_prompt(outline, briefs_text, terms, n_min, n_max):
         f"- [term or tension, one line each, 4 to 7 items]\n\n"
         f"**Section:** [section title]\n"
         f"- Covers: [the terms/tensions this section develops]\n"
-        f"- Works: [Author surnames of the works that belong here]\n\n"
-        f"(repeat the **Section:** block for each section, in reading order)"
+        f"- Works: [the headings of the works that belong here, with their numbers when they have them]\n\n"
+        f"(repeat the **Section:** block for each section, in reading order; place every work in at least one section)"
     )
 
 
-def review_section_system():
+def review_section_system(cite):
     return (
         "You are a research assistant writing one part of a scholar's notes on the literature, "
         "to think with rather than to publish. Write clear, analytical prose. Synthesise the "
         "works rather than summarising them one by one; show where they agree, diverge, and "
-        "complement each other. Cite works inline as (AuthorLastname Year-or-keyword)."
+        f"complement each other. Work only from the works given. {CITE_RULES[cite]}"
     )
 
 
@@ -67,7 +158,7 @@ def review_section_prompt(title, covers, briefs_text, debate_block=""):
     return (
         f"SECTION TITLE: {title}\n\n"
         f"{covers_block}"
-        f"WORKS FOR THIS SECTION (sum_ briefs):\n{briefs_text}\n\n"
+        f"WORKS FOR THIS SECTION (what is read of each):\n{briefs_text}\n\n"
         f"{debate_block}"
         f"Write this part as 1 to 3 connected paragraphs, about 300 to 600 words in all, under a `## {title}` heading. "
         f"Trace the line of argument across the works; do not list them. Cite every claim inline."
@@ -91,7 +182,7 @@ def gaps_section_prompt(section_text, candidate_briefs, terms):
         f"{terms_block}"
         f"Use exactly this format; write 'none' under a heading if nothing applies:\n\n"
         f"**Works to add:**\n"
-        f"- [Authors, keyword]: the specific argument or evidence it would contribute here\n"
+        f"- [the work's heading]: the specific argument or evidence it would contribute here\n"
         f"**Arguments to engage:**\n"
         f"- [an argument from these works this section should address]\n"
         f"**Terms to incorporate:**\n"
@@ -175,12 +266,12 @@ def map_thread_prompt(records, total_in_cluster, max_works=MAX_CLUSTER_WORKS, to
         f"{terms_block}"
         f"---\n"
         f"Provide all six sections below. Be specific: cite authors by surname.\n\n"
-        f"**Theme:** [3–7 word thread name]\n"
-        f"**Discussion:** [2–3 sentences on the thread's intellectual contribution and internal tensions]\n"
+        f"**Theme:** [3-7 word thread name]\n"
+        f"**Discussion:** [2-3 sentences on the thread's intellectual contribution and internal tensions]\n"
         f"**Key arguments:**\n"
         f"- [empirical or analytical claim that recurs across works, 5 to 7 items]\n"
         f"**Key concepts:**\n"
         f"- [Term: brief definition (Author/s), 4 to 6 items]\n"
-        f"**Methods:** [1–2 sentences on dominant research approaches used]\n"
+        f"**Methods:** [1-2 sentences on dominant research approaches used]\n"
         f"**Empirical contexts:** [brief description of countries, platforms, cultural settings studied]\n"
     )

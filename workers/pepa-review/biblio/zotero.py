@@ -62,16 +62,15 @@ def changed_items(since, count):
 def update_copy():
     """Bring the kept copy up to date with Zotero, reading only what changed since the last read.
 
-    Raises:
-        SystemExit: Zotero is not running, or its local API is not enabled.
+    Returns:
+        dict with "read" (False when Zotero is closed or its local API is off) and "words" saying why not.
     """
     status = zotero_status()
     if status["state"] != "connected":
-        raise SystemExit(NOT_READABLE[status["state"]])
+        return {"read": False, "words": NOT_READABLE[status["state"]]}
     copy = kept_copy()
     if copy["version"] == status["version"]:
-        ui.info(f"Zotero: {len(copy['items']):,} items, unchanged since the last read")
-        return
+        return {"read": True, "words": ""}
     with urllib.request.urlopen(items_url({"limit": 1, "format": "keys", "since": copy["version"]}), timeout=TIMEOUT_SECONDS) as reply:
         changed = int(reply.headers.get("Total-Results", "0"))
     ui.info(f"Zotero: reading {changed:,} new or changed items")
@@ -80,6 +79,7 @@ def update_copy():
     copy["version"] = status["version"]
     COPY_FILE.parent.mkdir(parents=True, exist_ok=True)
     COPY_FILE.write_text(json.dumps(copy, ensure_ascii=False), encoding="utf-8")
+    return {"read": True, "words": ""}
 
 
 def zotero_records():

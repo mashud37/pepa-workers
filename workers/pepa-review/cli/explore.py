@@ -10,6 +10,7 @@ from backends import llm
 from backends import prompt as prompts
 from cli import progress, ui
 from index.store import retrieve_hybrid
+from paper_names import paper_name
 
 _K = 40
 
@@ -187,8 +188,7 @@ def _keyword_select():
         visible = matches[:30]
         for i, r in enumerate(visible, 1):
             mark = "✓" if r["base"] in selected_bases else " "
-            label = f"{r.get('authors', '')}: {r.get('title', '')[:55]}"
-            print(f"  [{i:2}] {mark} {label}", file=sys.stderr)
+            print(f"  [{i:2}] {mark} {paper_name(r['base'])}", file=sys.stderr)
         if len(matches) > 30:
             ui.info(f"  … {len(matches) - 30} more: refine your search term")
 
@@ -223,7 +223,7 @@ def _add_by_number(raw, visible, selected, selected_bases):
             continue
         selected.append(r)
         selected_bases.add(r["base"])
-        ui.ok(f"Added: {r.get('authors', '')}")
+        ui.ok(f"Added: {paper_name(r['base'])}")
 
 
 def _reply(query, active, history, transcript):
@@ -236,7 +236,7 @@ def _reply(query, active, history, transcript):
         response = llm.complete(
             prompts.explore_system(),
             prompts.explore_prompt(query, briefs_text, hist_text),
-            max_tokens=2000,
+            max_tokens=config.MAX_TOKENS_ANSWER,
         )
         sp.done("done")
     except Exception as e:
@@ -254,7 +254,7 @@ def _keep(transcript, query, response, active):
     """Add one question, its answer and the works it drew on to the transcript in output/."""
     works = ""
     for h in active:
-        works += f"- {h.get('authors', '')}: {h.get('title', '')}\n"
+        works += f"- {paper_name(h['base'])}\n"
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     with transcript.open("a", encoding="utf-8") as out:
         out.write(f"## {query}\n\n{response}\n\nWorks in context:\n\n{works}\n")
@@ -263,7 +263,7 @@ def _keep(transcript, query, response, active):
 def _print_corpus(active):
     ui.info(f"Works in context ({len(active)}):")
     for h in active:
-        ui.info(f"  {h.get('authors', '')}: {h.get('title', '')[:60]}")
+        ui.info(f"  {paper_name(h['base'])}")
 
 
 def format_hits(hits):
@@ -271,7 +271,7 @@ def format_hits(hits):
     parts = []
     for h in hits:
         parts.append(
-            f"**{h.get('authors', '')}: {h.get('title', '')}**\n"
+            f"**{paper_name(h['base'])}**\n"
             f"Question: {h.get('question', '')}\n"
             f"Arguments: {h.get('arguments_text', '')[:500]}\n"
             f"Conclusions: {h.get('conclusions', '')[:300]}"

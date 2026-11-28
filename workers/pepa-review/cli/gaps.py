@@ -5,30 +5,41 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import config
 from backends import llm
 from backends import prompt as prompts
 from cli import costs, items, progress, similar, ui
+from corpus import read_parts
 from corpus.metadata import list_bases
+from paper_names import paper_name
 
 _MIN_PARA_CHARS = 40        # paragraphs shorter than this are treated as headings/noise
 SECTION_NAME_CHARS = 48
-_FALLBACK_GROUP = 4         # paragraphs per section when a draft has no headings
-_PER_SECTION = 8            # candidate works carried into each section's prompt
-_SECTION_CHARS = 3000       # the most of a section's text one call sends
-_BRIEF_CHARS = 400          # the most of one candidate's brief one call sends
-_SUGGEST_TOKENS = 1200
+RANKED_SHOWN = 15
+# The run choices a caller may leave out, such as the interactive menu.
+RUN_DEFAULTS = {
+    "read": "brief",
+    "per_section": config.GAPS_PER_SECTION,
+    "approved": None,
+}
 
 
-def gaps_estimate(draft_text):
-    """The most a gap check can cost: one call per section, plus embedding every paragraph."""
+def reading_how(read):
+    """How each candidate paper is read for a section's prompt: the parts named, its brief cut to the Settings' length."""
+    return {"parts": read_parts.parse_parts(read), "question": "", "passages": 0, "brief_chars": config.GAPS_BRIEF_CHARS}
+
+
+def gaps_estimate(draft_text, options):
+    """The estimated cost of a gap check: one call per section, plus embedding every paragraph."""
     sections = _split_sections(draft_text)
+    paper_chars = read_parts.mean_reading_chars(reading_how(options["read"]))
     calls = []
     for section in sections:
-        input_chars = min(len(section["text"]), _SECTION_CHARS) + _PER_SECTION * _BRIEF_CHARS
-        calls.append({"input_chars": input_chars, "output_tokens": _SUGGEST_TOKENS})
+        input_chars = min(len(section["text"]), config.GAPS_SECTION_CHARS) + options["per_section"] * paper_chars
+        calls.append({"input_chars": input_chars, "output_tokens": config.MAX_TOKENS_GAPS})
     result = costs.estimate(calls, quality=False)
     paragraphs = []
     for section in sections:
@@ -39,7 +50,6 @@ def gaps_estimate(draft_text):
     if result["dollars"] is not None and embedding["dollars"] is not None:
         result["dollars"] += embedding["dollars"]
     result["sections"] = len(sections)
-    result["upto"] = True
     return result
 
 
@@ -47,15 +57,20 @@ def run(options):
     """Check a draft for gaps against the corpus or one list's papers, and write the report to output/.
 
     Args:
-        options: "input_file", "list_file", "only_estimate" and "output_name", as manage.py parses them.
+        options: "input_file", "list_file", "per_section", "read", "only_estimate", "output_name"
+            and "approved", as manage.py parses them.
     """
+    options = dict(RUN_DEFAULTS, **options)
     draft_path = _get_draft(options["input_file"])
     if not draft_path:
         return
     draft_text = Path(draft_path).read_text(encoding="utf-8", errors="replace")
+    estimate = gaps_estimate(draft_text, options)
     if options["only_estimate"]:
-        print(json.dumps(gaps_estimate(draft_text)))
+        print(json.dumps(estimate))
         return
+    costs.approve_spending(estimate, options["approved"])
+    how = reading_how(options["read"])
     ui.header("Check a text for gaps")
     ui.ok(f"text: {Path(draft_path).name} ({len(draft_text)} chars)")
 
@@ -74,11 +89,11 @@ def run(options):
     sections = _split_sections(draft_text)
     ui.info(f"{len(sections)} section(s) to check")
 
-    _map_sections_to_candidates(sections, cited_bases, wanted)
+    _map_sections_to_candidates(sections, {"cited": cited_bases, "wanted": wanted, "per_section": options["per_section"]})
 
     active = [s for s in sections if s["candidates"]]
     if active:
-        _synthesise_all(active)
+        _synthesise_all(active, _read_candidates(active, how))
     else:
         ui.ok("No gaps found: the draft engages well with the corpus.")
 
@@ -89,13 +104,35 @@ def run(options):
     for i, s in enumerate(sections, 1):
         label = s["heading"] or f"Section {i}"
         n = len(s.get("suggestions", {}).get("works", [])) if s["candidates"] else 0
-        ui.info(f"  {label[:50]}: {n} works to add" if n else f"  {label[:50]}: engages the corpus well")
+        ui.info(f"  {label}: {n} works to add" if n else f"  {label}: engages the corpus well")
+    costs.report_usage()
 
 
-def _map_sections_to_candidates(sections, cited_bases, wanted):
-    """Retrieve candidate works per paragraph, only among `wanted` when it is a set, and roll them up per section.
+def _read_candidates(active, how):
+    """Read every paper some section may add, once each, and return the readings by stem."""
+    bases = []
+    for section in active:
+        for hit in section["candidates"]:
+            if hit["base"] not in bases:
+                bases.append(hit["base"])
+    items.stage(f"Reading {len(bases)} candidate papers")
+    reading = read_parts.read_papers(bases, how)
+    read_parts.report_reading(reading)
+    by_base = {}
+    for paper in reading["papers"]:
+        by_base[paper["base"]] = paper
+    return by_base
+
+
+def _map_sections_to_candidates(sections, match):
+    """Retrieve candidate works per paragraph and roll them up per section.
 
     Fills in "candidates" and "terms" on each section dict in place.
+
+    Args:
+        sections: the draft's sections, as _split_sections gives them.
+        match: dict with "cited" (stems the draft already cites), "wanted" (a set of stems to keep to,
+            or None for the whole library) and "per_section" (candidates kept per section).
     """
     from index.store import retrieve_hybrid
 
@@ -114,9 +151,9 @@ def _map_sections_to_candidates(sections, cited_bases, wanted):
                     continue
                 done += 1
                 sp._label = f"mapping [{done}/{n_para}]"
-                hits = _score_paragraph(para, cited_bases, wanted, retrieve_hybrid)
+                hits = _score_paragraph(para, match["cited"], match["wanted"], retrieve_hybrid)
                 cands = _merge_candidates(cands, hits)
-            s["candidates"] = sorted(cands.values(), key=lambda h: h["score"], reverse=True)[:_PER_SECTION]
+            s["candidates"] = sorted(cands.values(), key=lambda h: h["score"], reverse=True)[:match["per_section"]]
             s["terms"] = _section_terms(s)
         sp.done(f"{done} paragraphs mapped")
     except Exception as e:
@@ -145,14 +182,14 @@ def _merge_candidates(cands, hits):
     return merged
 
 
-def _synthesise_all(active):
+def _synthesise_all(active, papers):
     items.stage("Writing suggestions for each section")
     items.announce("total", len(active))
     sp = progress.StepSpinner(f"synthesising suggestions for {len(active)} sections")
     sp.start()
     try:
         with ThreadPoolExecutor(max_workers=min(config.LLM_MAX_WORKERS, len(active))) as pool:
-            results = list(pool.map(_suggest, active))
+            results = list(pool.map(partial(_suggest, papers=papers), active))
         for s, r in zip(active, results):
             s["suggestions"] = r
         sp.done("done")
@@ -161,15 +198,18 @@ def _synthesise_all(active):
         raise SystemExit(str(e))
 
 
-def _suggest(section):
+def _suggest(section, papers):
     name = section["heading"] or section["text"][:SECTION_NAME_CHARS]
     items.announce("start", name)
     context = (f"{section['heading']}\n\n" if section["heading"] else "") + section["text"]
+    candidates = []
+    for hit in section["candidates"]:
+        candidates.append(papers[hit["base"]])
     try:
         response = llm.complete(
             prompts.gaps_section_system(),
-            prompts.gaps_section_prompt(context[:3000], _briefs(section["candidates"]), section["terms"]),
-            max_tokens=1200,
+            prompts.gaps_section_prompt(context[:config.GAPS_SECTION_CHARS], prompts.papers_block(candidates, "author-year"), section["terms"]),
+            max_tokens=config.MAX_TOKENS_GAPS,
         )
     except SystemExit as error:
         items.announce("failed", name, str(error))
@@ -189,13 +229,6 @@ def _section_terms(section):
         return []
     body = section["text"].lower()
     return [t for t in terms if t.lower() not in body][:6]
-
-
-def _briefs(cands):
-    return "\n\n".join(
-        f"[{h['authors']}: {h['title']}]\n{h.get('question', '')[:300]}"
-        for h in cands
-    )
 
 
 def _bullets(response, label, stops):
@@ -278,11 +311,12 @@ def _split_sections(text):
 
     if len(result) == 1 and result[0]["heading"] is None:
         paras = result[0]["paragraphs"]
-        if len(paras) > _FALLBACK_GROUP:
+        group = config.GAPS_PARAGRAPHS
+        if len(paras) > group:
             result = [
-                {"heading": None, "paragraphs": paras[i:i + _FALLBACK_GROUP],
-                 "text": "\n\n".join(paras[i:i + _FALLBACK_GROUP])}
-                for i in range(0, len(paras), _FALLBACK_GROUP)
+                {"heading": None, "paragraphs": paras[i:i + group],
+                 "text": "\n\n".join(paras[i:i + group])}
+                for i in range(0, len(paras), group)
             ]
     return result
 
@@ -315,9 +349,9 @@ def _write_gaps(sections, draft_name, output_name):
             if h["base"] not in seen or seen[h["base"]]["score"] < h["score"]:
                 seen[h["base"]] = h
 
-    ranked = sorted(seen.values(), key=lambda h: h["score"], reverse=True)[:15]
+    ranked = sorted(seen.values(), key=lambda h: h["score"], reverse=True)[:RANKED_SHOWN]
     lines += ["## Raw ranked candidates", ""]
-    lines += [f"- **{h['authors']}**: {h['title']} (score: {h['score']:.3f})" for h in ranked]
+    lines += [f"- **{paper_name(h['base'])}** (score: {h['score']:.3f})" for h in ranked]
 
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines), encoding="utf-8")

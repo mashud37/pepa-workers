@@ -15,6 +15,17 @@ os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(max(1, (os.cpu_count() or 2) // 
 TFIDF_COMPONENTS = 40
 CTFIDF_TOP_N = 12
 CENTRAL_MEMBERS = 20
+# How the map's drawing is laid out: more neighbours keep the overall shape, a larger distance spreads the dots.
+PLANE_NEIGHBOURS = 15
+PLANE_MIN_DIST = 0.1
+# The clear space kept between two themes on the plane, as a share of the themes' usual reach from their middles.
+PLANE_THEME_GAP = 0.5
+PLANE_PUSH_ROUNDS = 300
+NO_THEME = -1
+NO_CITATIONS = (
+    "No citations are looked up for these papers yet, so they cannot be grouped by citations. "
+    f"Look them up first: {config.COMMAND} biblio fetch"
+)
 
 
 def cluster_records(records, vecs, n_threads=None):
@@ -62,32 +73,87 @@ def pool_text(r):
                                 r.get("arguments_text", "")) if p)
 
 
-def ensemble_features(records, vecs_norm):
-    """Dense embeddings (weighted) + title TF-IDF->SVD + literature TF-IDF->SVD (§3.1, §2.1)."""
+def ensemble_features(records, vecs_norm, group_by="themes"):
+    """The features papers are grouped by: themes weigh meaning, title words and literature drawn on;
+    citations uses citation links alone; both adds the citation links to the themes, at their own weight."""
     from sklearn.preprocessing import normalize
 
+    if group_by == "citations":
+        return normalize(citation_features(records)["features"])
     titles = [r.get("title", r["base"]) for r in records]
     literature = [r.get("literature", "") for r in records]
-
-    combined = np.hstack([
+    blocks = [
         vecs_norm * config.MAP_WEIGHT_DENSE,
         _tfidf_svd(titles) * config.MAP_WEIGHT_TITLE,
         _tfidf_svd(literature) * config.MAP_WEIGHT_LITERATURE,
-    ])
-    return normalize(combined)
+    ]
+    if group_by == "both":
+        blocks.append(citation_features(records)["features"] * config.MAP_WEIGHT_CITATIONS)
+    return normalize(np.hstack(blocks))
 
 
-def _tfidf_svd(texts, n_components=TFIDF_COMPONENTS):
-    from sklearn.decomposition import TruncatedSVD
+def _tfidf_svd(texts):
     from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.preprocessing import normalize
 
     vec = TfidfVectorizer(stop_words="english", min_df=2, max_df=0.9, ngram_range=(1, 2))
-    X = vec.fit_transform(texts)
-    k = min(n_components, X.shape[1] - 1, X.shape[0] - 1)
+    return _reduced(vec.fit_transform(texts))
+
+
+def _reduced(matrix):
+    """A papers-by-words matrix cut down to at most TFIDF_COMPONENTS dimensions, zeros when too few words are shared."""
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.preprocessing import normalize
+
+    rows = matrix.shape[0]
+    k = min(TFIDF_COMPONENTS, matrix.shape[1] - 1, rows - 1)
     if k < 2:
-        return np.zeros((len(texts), n_components))
-    return normalize(TruncatedSVD(n_components=k, random_state=42).fit_transform(X))
+        return np.zeros((rows, TFIDF_COMPONENTS))
+    return normalize(TruncatedSVD(n_components=k, random_state=42).fit_transform(matrix))
+
+
+def citation_words(records):
+    """Each paper's citation links as one line of words: its own OpenAlex id and DOI, and those of the works it cites.
+    Two papers share a word when one cites the other or both cite the same work."""
+    from biblio.schema import connect
+    if not config.BIBLIO_DB.exists():
+        raise SystemExit(NO_CITATIONS)
+    words = {}
+    for record in records:
+        words[record["base"]] = []
+    con = connect()
+    own = con.execute("SELECT base, ext_id, doi FROM works").fetchall()
+    cited = con.execute("SELECT citing_base, cited_ext_id, cited_doi FROM citations").fetchall()
+    con.close()
+    for row in own:
+        if row["base"] in words:
+            words[row["base"]] += [row["ext_id"] or "", row["doi"] or ""]
+    for row in cited:
+        if row["citing_base"] in words:
+            words[row["citing_base"]] += [row["cited_ext_id"] or "", row["cited_doi"] or ""]
+    lines = []
+    for record in records:
+        lines.append(" ".join(words[record["base"]]))
+    return lines
+
+
+def citation_features(records):
+    """The papers' citation links cut down to a few dimensions, and the stems of the papers that share a link with another here.
+
+    Returns:
+        dict with "features", one row per record, and "linked", a set of stems.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    vectorizer = TfidfVectorizer(tokenizer=str.split, token_pattern=None, lowercase=False, min_df=2)
+    try:
+        matrix = vectorizer.fit_transform(citation_words(records))
+    except ValueError:
+        raise SystemExit(NO_CITATIONS)
+    linked = set()
+    for position, record in enumerate(records):
+        if matrix[position].nnz > 0:
+            linked.add(record["base"])
+    return {"features": _reduced(matrix), "linked": linked}
 
 
 def reduce_dims(features):
@@ -110,7 +176,95 @@ def reduce_dims(features):
         return features
 
 
+def place_on_plane(features, themes):
+    """Each paper's place on a plane where papers with close features lie close together, with the themes then moved apart.
+    UMAP places them; the two strongest directions of the features stand in when UMAP cannot run.
+
+    Args:
+        features: one row per paper.
+        themes: each paper's theme number, NO_THEME for a paper in none.
+    """
+    count = len(features)
+    try:
+        import umap
+        placing = umap.UMAP(
+            n_components=2,
+            n_neighbors=min(PLANE_NEIGHBOURS, count - 1),
+            min_dist=PLANE_MIN_DIST,
+            metric="cosine",
+            random_state=42,
+            n_jobs=1,
+        )
+        plane = placing.fit_transform(features)
+    except Exception:
+        from sklearn.decomposition import TruncatedSVD
+        plane = TruncatedSVD(n_components=2, random_state=42).fit_transform(features)
+    return spread_themes(np.array(plane, dtype=float), themes)
+
+
+def push_overlapping(middles, reach, gap):
+    """One round of pushing apart every two themes that lie closer than their reaches and the gap allow.
+
+    Returns:
+        dict with "middles", the themes' middles after the round, and "pushed", whether any theme moved.
+    """
+    moved = middles.copy()
+    pushed = False
+    for first in range(len(moved)):
+        for second in range(first + 1, len(moved)):
+            apart = moved[second] - moved[first]
+            distance = np.linalg.norm(apart) + 1e-9
+            short = reach[first] + reach[second] + gap - distance
+            if short > 0:
+                moved[first] -= apart / distance * short / 2
+                moved[second] += apart / distance * short / 2
+                pushed = True
+    return {"middles": moved, "pushed": pushed}
+
+
+def spread_themes(plane, themes):
+    """The plane turned so its longest side lies across, with the themes pushed apart until no two overlap.
+    Each theme moves as one block, so its papers keep their places among each other; a paper in no theme moves with the theme nearest to it."""
+    centred = plane - plane.mean(axis=0)
+    turned = centred @ np.linalg.svd(centred, full_matrices=False)[2].T
+    names = sorted(set(themes) - {NO_THEME})
+    if len(names) < 2:
+        return turned
+    members = {name: [position for position in range(len(themes)) if themes[position] == name] for name in names}
+    middles = np.array([turned[members[name]].mean(axis=0) for name in names])
+    reach = np.array([np.linalg.norm(turned[members[name]] - middles[row], axis=1).max() for row, name in enumerate(names)])
+    gap = PLANE_THEME_GAP * reach.mean()
+    moved = middles
+    for _ in range(PLANE_PUSH_ROUNDS):
+        round_result = push_overlapping(moved, reach, gap)
+        moved = round_result["middles"]
+        if not round_result["pushed"]:
+            break
+    shifts = moved - middles
+    spread = turned.copy()
+    for row, name in enumerate(names):
+        spread[members[name]] += shifts[row]
+    for position in range(len(themes)):
+        if themes[position] == NO_THEME:
+            nearest = np.linalg.norm(middles - turned[position], axis=1).argmin()
+            spread[position] += shifts[nearest]
+    return spread
+
+
 # ---- Parameter selection (validation) ----
+
+def thread_band(count, min_threads=None, max_threads=None):
+    """The fewest and most threads the sweep tries for this many papers, within the given floor and ceiling or the usual ones.
+
+    Returns:
+        dict with keys "lo" and "hi".
+    """
+    floor = min_threads if min_threads is not None else config.MAP_MIN_THREADS
+    ceiling = max_threads if max_threads is not None else config.MAP_MAX_THREADS
+    hi = min(ceiling, max(floor + 1, count // 8), count - 1)
+    lo = min(max(floor, count // 40), hi)
+    return {"lo": lo, "hi": hi}
+
 
 def select_params(coords, n_threads=None, min_threads=None, max_threads=None):
     """Pick thread count by silhouette over a band.
@@ -133,10 +287,9 @@ def select_params(coords, n_threads=None, min_threads=None, max_threads=None):
         k = int(n_threads)
         return {"min_cs": _min_cs_for(n, k), "k": k, "silhouette": _silhouette_for_k(coords, k)}
 
-    floor = min_threads if min_threads is not None else config.MAP_MIN_THREADS
-    ceil = max_threads if max_threads is not None else config.MAP_MAX_THREADS
-    hi = min(ceil, max(floor + 1, n // 8), n - 1)
-    lo = min(max(floor, n // 40), hi)
+    band = thread_band(n, min_threads, max_threads)
+    lo = band["lo"]
+    hi = band["hi"]
     best = None
     for k in range(lo, hi + 1, 2):
         sil = _silhouette_for_k(coords, k)

@@ -1,5 +1,5 @@
 """Find the indexed papers closest to a document, such as a draft or a paper not in the corpus.
-The console's Find by document page reads each run's file.
+The console's Search page reads each run's file.
 """
 import json
 import os
@@ -7,11 +7,11 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from cli import ui
+from cli import costs, ui
+from corpus.metadata import list_bases
+from paper_names import paper_name
 
-PIECE_CHARS = 5000
 MOST_PIECES = 40
-SHOWN = 20
 # A conservative count for an estimate: real English text runs closer to four characters a token.
 CHARS_PER_TOKEN = 3
 # List prices in US dollars per million input tokens; a provider missing here has no known price.
@@ -30,13 +30,24 @@ LOCAL_PROVIDERS = [
 
 
 def pieces_of(text):
-    """The document cut into pieces the size the index embeds, at most MOST_PIECES of them."""
+    """The document cut into pieces the size the index embeds."""
     pieces = []
-    for start in range(0, len(text), PIECE_CHARS):
-        piece = text[start:start + PIECE_CHARS].strip()
+    for start in range(0, len(text), config.PIECE_CHARS):
+        piece = text[start:start + config.PIECE_CHARS].strip()
         if piece:
             pieces.append(piece)
-    return pieces[:MOST_PIECES]
+    return pieces
+
+
+def spread_out(pieces):
+    """At most MOST_PIECES of the pieces, taken evenly from start to end, so a long document is compared throughout."""
+    if len(pieces) <= MOST_PIECES:
+        return pieces
+    step = len(pieces) / MOST_PIECES
+    chosen = []
+    for number in range(MOST_PIECES):
+        chosen.append(pieces[int(number * step)])
+    return chosen
 
 
 def estimate(pieces):
@@ -58,8 +69,8 @@ def estimate(pieces):
     return {"pieces": len(pieces), "tokens": tokens, "model": model, "dollars": dollars}
 
 
-def closest(pieces):
-    """The indexed papers closest to the pieces' average direction, closest first."""
+def closest(pieces, count, wanted):
+    """The count indexed papers closest to the pieces' average direction, closest first; only those in `wanted` unless it is None."""
     import numpy as np
 
     from index.embeddings import embed
@@ -70,12 +81,16 @@ def closest(pieces):
     centre = vectors.mean(axis=0)
     matrix = np.array(index["vectors"], dtype=float)
     scores = matrix @ centre / (np.linalg.norm(matrix, axis=1) * np.linalg.norm(centre) + 1e-9)
-    order = np.argsort(scores)[::-1][:SHOWN]
     found = []
-    for position in order:
+    for position in np.argsort(scores)[::-1]:
         record = index["records"][position]
+        if wanted is not None and record["base"] not in wanted:
+            continue
+        if len(found) == count:
+            break
         found.append({
             "base": record["base"],
+            "name": paper_name(record["base"]),
             "authors": record["authors"],
             "title": record["title"],
             "score": round(float(scores[position]), 3),
@@ -99,24 +114,36 @@ def save(path, cost, found):
     return out
 
 
-def run(input_file, only_estimate=False, as_json=False):
-    path = Path(input_file)
+def run(options):
+    """Find and keep the papers closest to a document.
+
+    Args:
+        options: "input_file", "count", "only_estimate", "as_json", "list_file" and "approved", as manage.py parses them.
+    """
+    path = Path(options["input_file"])
     if not path.is_file():
-        raise SystemExit(f"No file at {input_file}")
-    pieces = pieces_of(path.read_text(encoding="utf-8", errors="replace"))
-    if not pieces:
+        raise SystemExit(f"No file at {options['input_file']}")
+    every_piece = pieces_of(path.read_text(encoding="utf-8", errors="replace"))
+    if not every_piece:
         raise SystemExit(f"{path.name} holds no text")
+    pieces = spread_out(every_piece)
     cost = estimate(pieces)
-    if only_estimate:
+    cost["pieces_total"] = len(every_piece)
+    if options["only_estimate"]:
         print(json.dumps(cost))
         return
+    costs.approve_spending(cost, options["approved"])
+    as_json = options["as_json"]
     if not as_json:
         ui.header("Papers closest to a document")
-        ui.info(f"{path.name}: {cost['pieces']} piece(s), about {cost['tokens']:,} tokens with {cost['model']}")
-    found = closest(pieces)
+        ui.info(f"{path.name}: {cost['pieces']} of {cost['pieces_total']} piece(s), spread through the text, about {cost['tokens']:,} tokens with {cost['model']}")
+    wanted = None
+    if options["list_file"]:
+        wanted = set(list_bases(options["list_file"]))
+    found = closest(pieces, options["count"], wanted)
     saved = save(path, cost, found)
     if as_json:
-        print(json.dumps({"results": found, "pieces": cost["pieces"], "saved": saved.name}))
+        print(json.dumps({"results": found, "pieces": cost["pieces"], "pieces_total": cost["pieces_total"], "saved": saved.name}))
         return
-    ui.table(found, ["score", "authors", "title"])
+    ui.table(found, ["score", "name"])
     ui.ok(f"saved {saved}")

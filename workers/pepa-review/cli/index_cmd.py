@@ -3,12 +3,12 @@ import json
 from functools import partial
 
 import config
-from cli import items, progress, similar, ui
+from cli import costs, items, progress, similar, ui
 
 
 def _report_embed_progress(sp, i, total, label):
-    """Show the paper now embedding, in the terminal and the console."""
-    sp._label = f"embedding [{i}/{total}]"
+    """Show the paper now embedding, by name, in the terminal and the console."""
+    sp._label = f"embedding [{i}/{total}] {label}"
     items.announce("start", label)
 
 
@@ -29,10 +29,12 @@ def index_estimate(force=False):
     return result
 
 
-def run(force=False, only_estimate=False):
+def run(force=False, only_estimate=False, approved=None):
+    estimate = index_estimate(force)
     if only_estimate:
-        print(json.dumps(index_estimate(force)))
+        print(json.dumps(estimate))
         return
+    costs.approve_spending(estimate, approved)
     ui.header("Build / refresh index")
 
     embed = config.embed_config()
