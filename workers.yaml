@@ -10,32 +10,32 @@ base:
 
 apps:
   pepa-prep:
-    released: false
+    released: true
     leave_out:
       - data/eval
       - evaluate
       - cli/eval_cmd.py
   pepa-sum:
-    released: false
+    released: true
     leave_out: []
   pepa-read:
-    released: false
+    released: true
     leave_out: []
   pepa-review:
-    released: false
+    released: true
     leave_out:
       - BRIEFING.md
   pepa-plan:
-    released: false
+    released: true
     leave_out:
       - BRIEFING.md
       - benchmark
   pepa-draft:
-    released: false
+    released: true
     leave_out: []
   pepa-host:
     released: false
     leave_out: []
   pepa-console:
-    released: false
+    released: true
     leave_out: []

@@ -17,7 +17,6 @@ workers/
   pepa-review/   embedding index over the sum corpus; literature notes, gap checks and field maps
   pepa-plan/     rhetorical-move labelling and learned skeletons to a paragraph-by-paragraph outline
   pepa-draft/    prose sketches from an outline and literature notes, to test an idea
-  pepa-host/     a model server of your own on Google Cloud or Azure, for any worker to use
   pepa-console/  the console that drives all of the above
 workers.yaml     which apps the package ships and what each leaves out
 bundle/          exports each app's committed files and writes the packaging files around them
@@ -28,24 +27,6 @@ NEWS.md          what changed in each version
 ```
 
 Each app keeps its own `manage.py`, requirements and README.
-
-## How the workers share files
-
-Where one worker can build on another's output, it reads those files from disk; the arrows show
-which outputs each can use.
-
-```mermaid
-flowchart LR
-    PDF[/"source PDFs"/] --> PREP[pepa-prep]
-    PREP --> SUM[pepa-sum]
-    SUM --> READ[pepa-read]
-    SUM --> REVIEW[pepa-review]
-    SUM --> PLAN[pepa-plan]
-    READ --> REVIEW
-    REVIEW --> DRAFT[pepa-draft]
-    PLAN --> DRAFT
-    CONSOLE[pepa-console] -.drives each app as a subprocess.-> PREP
-```
 
 ## Getting started
 
