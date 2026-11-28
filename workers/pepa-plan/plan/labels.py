@@ -3,6 +3,7 @@ pepa-draft places each paragraph in a section by its move label.
 """
 import re
 
+import config
 from backends import llm, prompt
 
 PARAGRAPH_PATTERN = re.compile(r"^(\s*\d+[.)]\s*)(.*)$")
@@ -58,7 +59,7 @@ def with_move_labels(outline):
     revised = llm.complete(
         prompt.refine_system(),
         prompt.refine_prompt(outline, feedback),
-        max_tokens=4000,
+        max_tokens=config.MAX_TOKENS_OUTLINE,
         quality=True,
     )
     return bracket_bare_labels(revised)

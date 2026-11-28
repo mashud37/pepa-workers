@@ -32,7 +32,7 @@ def main():
     parser.add_argument("--no-input", action="store_true", help="Never ask a question: each one takes its default answer")
     sub = parser.add_subparsers(dest="command")
 
-    s = sub.add_parser("summarize", help="Summarise every PDF in the input folder")
+    s = sub.add_parser("summarize", help="Summarise every paper in the input folder")
     s.add_argument("-i", "--input", type=Path, help="Input folder of PDFs")
     s.add_argument("-o", "--output", type=Path, help="Output folder for documents")
     s.add_argument("-f", "--force", action="store_true", help="Redo papers already processed")
@@ -43,7 +43,7 @@ def main():
     s.add_argument("--wait", action="store_true", help="In batch mode, wait for the batch and write its papers before stopping")
     s.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
 
-    b = sub.add_parser("batches", help="Check batches sent to Anthropic and write the papers of those that ended")
+    b = sub.add_parser("batches", help="Check batches sent to Anthropic or OpenAI and write the papers of those that ended")
     b.add_argument("--cancel", metavar="BATCH", help="Ask Anthropic to stop this batch; answered requests are still written")
     b.add_argument("--forget", metavar="BATCH", help="Remove a collected batch from the list")
     b.add_argument("--json", action="store_true", help="Print the batches as one JSON line")

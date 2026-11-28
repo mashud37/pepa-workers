@@ -25,7 +25,6 @@ _SECTION_RE = re.compile(
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
-_TOP_SALIENT_SENTENCES = 12
 _MIN_SENTENCE_WORDS = 8
 _MAX_SENTENCE_WORDS = 60
 _MIN_PASSAGE_CHARS = 200
@@ -37,7 +36,7 @@ def _tokenize(text):
     return re.sub(r"[^a-z0-9\s]", " ", text.lower()).split()
 
 
-def salient_sentences(text, signals, k=_TOP_SALIENT_SENTENCES,
+def salient_sentences(text, signals, k,
                        min_words=_MIN_SENTENCE_WORDS, max_words=_MAX_SENTENCE_WORDS):
     """The k most information-rich whole sentences, verbatim, most-salient first.
 

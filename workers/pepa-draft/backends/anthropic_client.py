@@ -1,6 +1,7 @@
 """Call Claude as the primary generation backend.
 """
 import sys
+import threading
 import time
 
 import config
@@ -20,11 +21,53 @@ OLDER_MODELS = (
     "claude-opus-4-6",
 )
 THINKING_TOKENS = 16000
-EFFORT = "medium"
+# The effort each thinking setting asks of a model that thinks.
+EFFORT = {
+    "off": "low",
+    "usual": "medium",
+    "more": "high",
+}
+# How each model that accepts it is told not to think. Claude Opus 5.5 and Fable refuse both
+# ways, so "off" gives them the lowest effort instead, with their usual room to think.
+STOP_THINKING = {
+    "claude-sonnet-5-5": {"type": "between_tools"},
+    "claude-sonnet-5": {"type": "disabled"},
+    "claude-opus-5": {"type": "disabled"},
+    "claude-haiku-5-5": {"type": "disabled"},
+    "claude-opus-4-8": {"type": "disabled"},
+    "claude-opus-4-7": {"type": "disabled"},
+}
 
 # A reply that still reaches its limit is continued in a follow-up turn, at most this many times.
 CONTINUATIONS = 2
 CONTINUE_PROMPT = "You reached the length limit. Continue from where the text above ends, starting a new paragraph, without repeating anything and without any preamble."
+
+# Token usage keyed by model, so the sketch is costed against each model's own price.
+_usage_lock = threading.Lock()
+_usage = {}
+
+
+def usage_snapshot():
+    """Tokens used per model since the last reset, the basis for the sketch's cost estimate."""
+    with _usage_lock:
+        return {model: dict(totals) for model, totals in _usage.items()}
+
+
+def reset_usage():
+    with _usage_lock:
+        _usage.clear()
+
+
+def _tally(model, msg):
+    """Add one answer's token counts to this model's totals."""
+    usage = msg.usage
+    if usage is None:
+        return
+    with _usage_lock:
+        totals = _usage.setdefault(model, {"input": 0, "output": 0, "calls": 0})
+        totals["input"] += usage.input_tokens or 0
+        totals["output"] += usage.output_tokens or 0
+        totals["calls"] += 1
 
 
 def whole_paragraphs(text):
@@ -40,6 +83,11 @@ def thinks(model):
     return not model.startswith(OLDER_MODELS)
 
 
+def stops_thinking(model):
+    """Whether thinking is set off and this model accepts being told not to think."""
+    return config.THINKING == "off" and model in STOP_THINKING
+
+
 def _send(client, model, system, messages, max_tokens):
     """One streamed request.
 
@@ -48,9 +96,11 @@ def _send(client, model, system, messages, max_tokens):
     """
     limit = max_tokens
     extra = {}
-    if thinks(model):
-        limit = max_tokens + THINKING_TOKENS
-        extra = {"output_config": {"effort": EFFORT}}
+    if stops_thinking(model):
+        extra = {"thinking": STOP_THINKING[model]}
+    elif thinks(model):
+        limit = max_tokens + THINKING_TOKENS * config.THINKING_ROOM[config.THINKING]
+        extra = {"output_config": {"effort": EFFORT[config.THINKING]}}
     with client.messages.stream(
         model=model,
         max_tokens=limit,
@@ -59,6 +109,7 @@ def _send(client, model, system, messages, max_tokens):
         extra_body=extra,
     ) as stream:
         msg = stream.get_final_message()
+    _tally(model, msg)
     if msg.stop_reason == "refusal":
         raise SystemExit("The model declined to write this section.")
     text = "".join(b.text for b in msg.content if b.type == "text")

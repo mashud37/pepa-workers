@@ -5,15 +5,10 @@ from evaluate import chapters, harness
 from evaluate import refine as refine_eval
 from extract import pdf
 from extract.validate import book_groups
+from paper_names import paper_name
 from refine import engine
 
 from . import ui
-
-_MAX_NAME = 46
-
-
-def _trunc(name: str) -> str:
-    return name if len(name) <= _MAX_NAME else name[: _MAX_NAME - 3] + "..."
 
 
 def _gather(cfg: dict, input_dir: str | None) -> dict:
@@ -56,7 +51,7 @@ def label(cfg: dict, input_dir: str | None = None) -> None:
     streams = []
     for i, (p, keep) in enumerate(items, 1):
         span = "all" if keep is None else f"{len(keep)}p"
-        ui.info(f"[{i}/{len(items)}] {_trunc(p.name)}  ({span})")
+        ui.info(f"[{i}/{len(items)}] {paper_name(p.stem)}  ({span})")
         try:
             streams.append(harness.build_stream(p, cfg, keep))
         except Exception as e:
@@ -66,7 +61,7 @@ def label(cfg: dict, input_dir: str | None = None) -> None:
     for i, stream in enumerate(streams, 1):
         written = harness.write_review(stream)
         path, skipped = written["path"], written["kept"]
-        name = _trunc(stream["name"])
+        name = paper_name(stream["name"])
         if skipped:
             ui.warn(f"[{i}/{len(streams)}] {name}: kept existing correction ({path.name})")
         else:
@@ -113,7 +108,7 @@ def label_chapters(cfg: dict, input_dir: str | None = None) -> None:
 
     ui.step(f"Step 1/1: Detect chapters  [{len(items)} book(s)]")
     for i, p in enumerate(items, 1):
-        ui.info(f"[{i}/{len(items)}] {_trunc(p.name)}")
+        ui.info(f"[{i}/{len(items)}] {paper_name(p.stem)}")
         try:
             pred = chapters.predict_book(p, cfg)
         except Exception as e:
@@ -151,7 +146,7 @@ def score_chapters(cfg: dict) -> None:
     ui.step(f"Step 1/1: Score  [{len(items)} book(s)]")
     rows = []
     for i, (name, pdf_path, gold_path) in enumerate(items, 1):
-        ui.info(f"[{i}/{len(items)}] {_trunc(name)}")
+        ui.info(f"[{i}/{len(items)}] {paper_name(name)}")
         try:
             graded = chapters.grade_one(pdf_path, gold_path, cfg)
         except Exception as e:
@@ -192,7 +187,7 @@ def score_marks(cfg: dict) -> None:
     ui.step(f"Step 1/1: Score  [{len(books)} book(s)]")
     rows = []
     for i, book in enumerate(books, 1):
-        ui.info(f"[{i}/{len(books)}] {_trunc(book['stem'])}")
+        ui.info(f"[{i}/{len(books)}] {paper_name(book['stem'])}")
         pdf_path = chapters.find_pdf(Path(cfg["input_folder"]), book["stem"])
         if pdf_path is None:
             ui.warn("    skipped: the PDF is not in the input folder")
@@ -243,7 +238,7 @@ def label_refine(cfg: dict) -> None:
 
     ui.step(f"Step 1/1: Write reference files  [{len(stems)} book(s)]")
     for i, stem in enumerate(stems, 1):
-        ui.info(f"[{i}/{len(stems)}] {_trunc(stem)}")
+        ui.info(f"[{i}/{len(stems)}] {paper_name(stem)}")
         book = engine.load_book(stem, groups[stem])
         written = refine_eval.write_gold(stem, refine_eval.prefill(book))
         path, kept = written["path"], written["kept"]
@@ -275,7 +270,7 @@ def score_refine(cfg: dict) -> None:
     ui.step(f"Step 1/1: Score  [{len(items)} book(s)]")
     rows = []
     for i, (stem, gold_path) in enumerate(items, 1):
-        ui.info(f"[{i}/{len(items)}] {_trunc(stem)}")
+        ui.info(f"[{i}/{len(items)}] {paper_name(stem)}")
         if stem not in groups:
             ui.warn("    skipped: no chapter files in the output folder")
             continue
@@ -322,7 +317,7 @@ def score(cfg: dict) -> None:
     ui.step(f"Step 1/1: Score  [{len(items)} file(s)]")
     rows = []
     for i, (name, stream_path, review_path) in enumerate(items, 1):
-        ui.info(f"[{i}/{len(items)}] {_trunc(name)}")
+        ui.info(f"[{i}/{len(items)}] {paper_name(name)}")
         graded = harness.grade_one(stream_path, review_path)
         base, merged, note = graded["base"], graded["merged"], graded["note"]
         if base is None:

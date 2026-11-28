@@ -40,7 +40,7 @@ _ACTIONS = [_run_draft, _run_sections, _run_style, _run_config, _run_setup, _run
 def main():
     while True:
         choice = ui.menu("pepa-draft", [
-            ("Draft",    "Sketch a paper in prose from an outline"),
+            ("Draft",    "Sketch a paper in prose from an outline (experimental)"),
             ("Sections", "Assign outline paragraphs to sections"),
             ("Style",    "Manage author writing samples"),
             ("Config",   "Show effective configuration"),

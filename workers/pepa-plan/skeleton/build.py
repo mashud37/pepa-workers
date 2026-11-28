@@ -15,16 +15,15 @@ from corpus.load import paper_count, para_files
 from corpus.parse_para import parse as parse_para
 from skeleton import examples, moves
 
-COST_WARNING_THRESHOLD = 10.0
 SYNTH_CHAR_BUDGET = 600_000
 CHARS_PER_TOKEN = 4
 CHARS_PER_SENTENCE = 236
 TYPICAL_SENTENCES = 36
 SYNTH_PROMPT_TOKENS = 2_000
-SYNTH_OUTPUT_TOKENS = 4_000
+SYNTH_OUTPUT_TOKENS = config.MAX_TOKENS_STRUCTURES
 BLUEPRINT_CALLS_AT_MOST = 30
 BLUEPRINT_INPUT_TOKENS = 7_000
-BLUEPRINT_OUTPUT_TOKENS = 1_500
+BLUEPRINT_OUTPUT_TOKENS = config.MAX_TOKENS_BLUEPRINT
 
 
 def build(limit=None, sample=None, mode=None, approved=None):
@@ -45,7 +44,7 @@ def build(limit=None, sample=None, mode=None, approved=None):
     new_sequences = []
     if parsed:
         _show_plan(len(parsed), chosen, mode)
-        _preflight_cost_check([len(sentences) for _base, sentences in parsed], chosen, approved)
+        costs.approve_spending(run_estimate([len(sentences) for _base, sentences in parsed], chosen), approved)
         if chosen == "batch":
             new_sequences = _label_batch(parsed)
         elif chosen == "serial":
@@ -187,6 +186,8 @@ def _show_plan(n, chosen, override):
 
 def run_cost(sentence_counts, chosen):
     """List-price dollars for labelling papers with these sentence counts and the one synthesis call, or None without a price."""
+    if costs.on_this_computer():
+        return 0.0
     names = config.model_names()
     fast = config.price_per_mtok(names["fast"])
     quality = config.price_per_mtok(names["quality"])
@@ -195,7 +196,7 @@ def run_cost(sentence_counts, chosen):
     label_in = label_out = 0
     for count in sentence_counts:
         label_in += 500 + 20 * count
-        label_out += 16 * count + 64 + costs.thinking_tokens(names["fast"])
+        label_out += config.MAX_TOKENS_PER_SENTENCE * count + 64 + costs.thinking_tokens(names["fast"])
     labelling = label_in / 1e6 * fast[0] + label_out / 1e6 * fast[1]
     if chosen == "batch":
         labelling *= 0.5
@@ -206,7 +207,9 @@ def run_cost(sentence_counts, chosen):
 
 
 def blueprint_cost():
-    """List-price dollars for the most the blueprint calls after a new library can spend, or None without a price."""
+    """List-price dollars estimated for the blueprint calls after a new library, or None without a price."""
+    if costs.on_this_computer():
+        return 0.0
     model = config.model_names()["quality"]
     quality = config.price_per_mtok(model)
     if quality is None:
@@ -216,26 +219,15 @@ def blueprint_cost():
     return BLUEPRINT_CALLS_AT_MOST * one_call
 
 
-def _preflight_cost_check(sentence_counts, chosen, approved, threshold=COST_WARNING_THRESHOLD):
-    """Show the estimated cost and stop above the approved amount; above the threshold, go on only when
-    the run was approved or the user says yes."""
-    cost = run_cost(sentence_counts, chosen)
-    if cost is None:
-        return
-    model = config.model_names()["fast"]
-    if approved is not None and cost > approved:
-        raise SystemExit(
-            f"Stopped before spending: {len(sentence_counts)} papers would cost about ${cost:.2f}, more than the "
-            f"${approved:.2f} approved. Open Process papers again for the new estimate."
-        )
-    if cost <= threshold:
-        ui.info(f"Est. cost ~${cost:.2f}")
-        return
-    ui.warn(f"Estimated cost: ~${cost:.2f} ({model})")
-    if approved is not None:
-        return
-    if not ui.confirm("Cost exceeds threshold, proceed?", default_yes=False):
-        raise SystemExit("Stopped before spending.")
+def run_estimate(sentence_counts, chosen):
+    """The labelling run's cost and the model it is named by, as the check before spending reads them:
+    the labelling model, or the synthesis model when only that one has no list price."""
+    names = config.model_names()
+    dollars = run_cost(sentence_counts, chosen)
+    model = names["fast"]
+    if dollars is None and config.price_per_mtok(model) is not None:
+        model = names["quality"]
+    return {"dollars": dollars, "model": model}
 
 
 # ---- Labelling paths ----
@@ -390,7 +382,7 @@ def synthesise(sequences):
     raw = llm.complete(
         prompt.skeleton_system(),
         prompt.skeleton_prompt(compact, n_total=n_total),
-        max_tokens=4000,
+        max_tokens=SYNTH_OUTPUT_TOKENS,
         quality=True,
     )
     skeletons = _parse_skeletons(raw)

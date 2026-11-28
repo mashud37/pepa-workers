@@ -21,11 +21,16 @@ OLLAMA_PORT = ":11434"
 OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v1")
 # OpenAI's reasoning models count their thinking in the output limit, so they get this much more room.
 OPENAI_REASONING_TOKENS = 16000
+# OpenAI's models that answer without thinking first; its newer models think, and bill it as output.
+ANSWERS_WITHOUT_THINKING = ("gpt-4",)
+# OpenAI's models that think at one fixed effort only.
+FIXED_EFFORT = "-pro"
 SIGN_IN_SECONDS = 1800
 
 _lock = threading.Lock()
 _clients = {}
 _sign_in = {"token": "", "fetched": 0.0}
+_usage = {}
 
 
 def make_client(connection):
@@ -62,17 +67,39 @@ def cloud_run_headers(base_url):
         return {"X-Serverless-Authorization": f"Bearer {_sign_in['token']}"}
 
 
-def output_limit(base_url, max_tokens):
-    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens."""
-    if base_url.rstrip("/") == OPENAI_ADDRESS:
-        return {"max_completion_tokens": max_tokens + OPENAI_REASONING_TOKENS}
-    return {"max_tokens": max_tokens}
+def output_limit(base_url, model, max_tokens):
+    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens,
+    and those that think count their thinking in it, so they get the thinking room on top."""
+    if base_url.rstrip("/") != OPENAI_ADDRESS.rstrip("/"):
+        return {"max_tokens": max_tokens}
+    room = 0
+    if not model.startswith(ANSWERS_WITHOUT_THINKING):
+        room = OPENAI_REASONING_TOKENS * config.THINKING_ROOM[config.THINKING]
+    return {"max_completion_tokens": max_tokens + room}
 
 
-def thinking_off(base_url):
-    """The request field that turns thinking off on an Ollama server, or nothing for any other server, which may not know it."""
+def least_effort(model):
+    """The least thinking an OpenAI model takes: "low" for the o-series, "minimal" for gpt-5 and its mini and nano, "none" for later ones."""
+    if model.startswith("o"):
+        return "low"
+    if model == "gpt-5" or model.startswith("gpt-5-"):
+        return "minimal"
+    return "none"
+
+
+def thinking_fields(base_url, model):
+    """The request field for how much the model thinks: always off on an Ollama server; for OpenAI's own models
+    that take an effort, the least they take when thinking is off and high when it is more; else nothing."""
     if OLLAMA_PORT in base_url:
         return {"reasoning_effort": "none"}
+    on_openai = base_url.rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+    can_change = not model.startswith(ANSWERS_WITHOUT_THINKING) and not model.endswith(FIXED_EFFORT)
+    if not on_openai or not can_change:
+        return {}
+    if config.THINKING == "off":
+        return {"reasoning_effort": least_effort(model)}
+    if config.THINKING == "more":
+        return {"reasoning_effort": "high"}
     return {}
 
 
@@ -96,9 +123,9 @@ def _send(client, connection, model, messages, max_tokens):
         reply = client.chat.completions.create(
             model=model,
             messages=messages,
-            **output_limit(connection["base_url"], max_tokens),
+            **output_limit(connection["base_url"], model, max_tokens),
             extra_headers=cloud_run_headers(connection["base_url"]),
-            extra_body=thinking_off(connection["base_url"]),
+            extra_body=thinking_fields(connection["base_url"], model),
         )
     except openai.APIConnectionError as error:
         raise SystemExit(f"Could not reach the LLM server at {connection['base_url']}: {error}")
@@ -106,7 +133,10 @@ def _send(client, connection, model, messages, max_tokens):
         raise SystemExit("The model server refused the API key: it may have expired or been revoked. Add a new key and run again.")
     except openai.APIStatusError as error:
         raise SystemExit(f"LLM server error {error.status_code}: {error}")
+    count_usage(model, reply.usage)
     choice = reply.choices[0]
+    if choice.message.refusal:
+        raise SystemExit("The model declined to write this section.")
     return {
         "text": drop_thinking(choice.message.content or ""),
         "truncated": choice.finish_reason == "length",
@@ -139,3 +169,30 @@ def complete(system, prompt, max_tokens, model):
     if reply["truncated"]:
         print("The model stopped at its length limit; the text ends where it stopped.", file=sys.stderr)
     return "\n\n".join(parts)
+
+
+# ---- Tokens used ----
+
+def count_usage(model, usage):
+    """Add one answer's token counts to this model's totals; a server that reports none adds nothing."""
+    if usage is None:
+        return
+    usage = usage.model_dump()
+    prompt_tokens = usage.get("prompt_tokens") or 0
+    completion_tokens = usage.get("completion_tokens") or 0
+    with _lock:
+        totals = _usage.setdefault(model, {"input": 0, "output": 0, "calls": 0})
+        totals["input"] += prompt_tokens
+        totals["output"] += completion_tokens
+        totals["calls"] += 1
+
+
+def usage_snapshot():
+    """Tokens used per model since the last reset, the basis for the sketch's cost estimate."""
+    with _lock:
+        return {model: dict(totals) for model, totals in _usage.items()}
+
+
+def reset_usage():
+    with _lock:
+        _usage.clear()

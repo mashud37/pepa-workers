@@ -10,16 +10,15 @@ from plan.outline import generate
 from plan.refine import refine
 from skeleton.build import load as load_library
 
-OUTLINE_TOKENS = 4000
+OUTLINE_TOKENS = config.MAX_TOKENS_OUTLINE
 
 
 def run(options=None):
     """Generate a paper outline from an idea, then refine it against feedback.
 
     Args:
-        options: dict with `input_file`, `literature_file`, `skeleton_id`, `no_skeleton`,
-            `feedback`, `no_input`, `template_file`, `revise_file`, `only_estimate` and
-            `output_name`, matching the outline subcommand's flags in manage.py.
+        options: dict with `input_file`, `literature_file`, `skeleton_id`, `no_skeleton`, `feedback`, `no_input`,
+            `template_file`, `revise_file`, `only_estimate`, `output_name` and `approved`, as manage.py parses them.
     """
     options = options or {}
     if options.get("revise_file"):
@@ -35,10 +34,11 @@ def run(options=None):
     if not structure and not options.get("no_skeleton"):
         skeleton = _resolve_skeleton(options.get("skeleton_id"), no_input)
     blueprint = _resolve_blueprint(skeleton) if skeleton else None
+    estimate = outline_estimate(prompt.outline_system() + prompt.outline_prompt(idea, literature, skeleton, structure, blueprint), feedback)
     if options.get("only_estimate"):
-        sent = prompt.outline_system() + prompt.outline_prompt(idea, literature, skeleton, structure, blueprint)
-        print(json.dumps(outline_estimate(sent, feedback)))
+        print(json.dumps(estimate))
         return 0
+    costs.approve_spending(estimate, options.get("approved"))
     ui.header("Outline a paper")
 
     ui.step("Plan")
@@ -77,8 +77,8 @@ def run(options=None):
 
 
 def outline_estimate(sent, feedback):
-    """The most an outline costs: the call that writes it from the prompt `sent`, one more to follow the
-    feedback, and after each a call that replaces tags that are not move labels."""
+    """The estimated cost of an outline: the call that writes it from the prompt `sent`, one more to follow
+    the feedback, and after each a call that replaces tags that are not move labels."""
     repair = {"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN, "output_tokens": OUTLINE_TOKENS}
     calls = [{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}, repair]
     if feedback:
@@ -96,11 +96,13 @@ def revise(options):
     if not feedback:
         raise SystemExit("Say what to change with --feedback.")
     outline_text = path.read_text(encoding="utf-8")
+    sent = prompt.refine_system() + prompt.refine_prompt(outline_text, feedback)
+    repair = {"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN, "output_tokens": OUTLINE_TOKENS}
+    estimate = costs.estimate([{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}, repair])
     if options.get("only_estimate"):
-        sent = prompt.refine_system() + prompt.refine_prompt(outline_text, feedback)
-        repair = {"input_chars": OUTLINE_TOKENS * costs.CHARS_PER_TOKEN, "output_tokens": OUTLINE_TOKENS}
-        print(json.dumps(costs.estimate([{"input_chars": len(sent), "output_tokens": OUTLINE_TOKENS}, repair])))
+        print(json.dumps(estimate))
         return 0
+    costs.approve_spending(estimate, options.get("approved"))
     ui.header("Revise an outline")
     items.stage(f"Revising {path.name}")
     outline_text = refine(outline_text, feedback, None)

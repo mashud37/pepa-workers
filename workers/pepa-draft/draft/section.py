@@ -50,7 +50,7 @@ def draft(section_key: str, plan_items: list, context: dict = None, target: int 
     prompt = _build_prompt(section_key, plan_items, context, target)
     system, user, label = prompt["system"], prompt["user"], prompt["label"]
 
-    text = llm.complete(system, user, max_tokens=target * 3, backend=backend)
+    text = llm.complete(system, user, max_tokens=target * config.MAX_TOKENS_SECTION, backend=backend)
     actual = wc.count(text)
 
     tolerance = config.WORD_COUNT_TOLERANCE
@@ -63,7 +63,7 @@ def draft(section_key: str, plan_items: list, context: dict = None, target: int 
         expand = P.EXPAND_PROMPT.format(
             section_label=label, current_words=actual, target_words=target, deficit=deficit
         )
-        addition = llm.complete(system, expand, max_tokens=deficit * 3, backend=backend)
+        addition = llm.complete(system, expand, max_tokens=deficit * config.MAX_TOKENS_LENGTHEN, backend=backend)
         text = text.rstrip() + "\n\n" + addition.strip()
         actual = wc.count(text)
 

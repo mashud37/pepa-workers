@@ -39,7 +39,7 @@ pepa-sum reads pepa-prep's prepared text beside it.
 | Action | Command |
 |---|---|
 | Summarise every paper in the input folder | `python manage.py summarize` |
-| Check batches sent to Anthropic and write the finished ones | `python manage.py batches` |
+| Check batches sent to Anthropic or OpenAI and write the finished ones | `python manage.py batches` |
 | Remove failed outputs so they are redone | `python manage.py clean` |
 | Choose the backend and speed | `python manage.py settings` |
 | Show the configuration | `python manage.py config` |

@@ -98,6 +98,18 @@ def _run_checks(manuscript):
         ui.ok("no issues found")
 
 
+def _reading(options):
+    """How many review passages and own writing samples each section's call reads, 0 when switched off."""
+    skip = options.get("skip") or set()
+    passages = options.get("passages", config.RETRIEVAL_K)
+    style_samples = options.get("style_samples", config.STYLE_K)
+    if "retrieval" in skip:
+        passages = 0
+    if "style" in skip:
+        style_samples = 0
+    return {"passages": max(0, passages), "style_samples": max(0, style_samples)}
+
+
 def _print_summary(manuscript, word_targets, total_target, out_path):
     ui.step("Complete")
     ui.ok(f"saved: {out_path.name}")
@@ -109,24 +121,54 @@ def _print_summary(manuscript, word_targets, total_target, out_path):
         ui.info(f"  {sec['label']:<20} {sec['words']:>5} words  ({sign}{diff})")
 
 
+def _report_cost(backend):
+    """Print the tokens the provider reported for this sketch, and their cost at list price when every model's price is known."""
+    from backends import llm
+    from draft.costs import price_of
+    snapshot = llm.usage_snapshot(backend)
+    total_in = 0
+    total_out = 0
+    total_calls = 0
+    cost = 0.0
+    priced = True
+    for model, used in snapshot.items():
+        total_in += used["input"]
+        total_out += used["output"]
+        total_calls += used["calls"]
+        price = price_of(model)
+        if price is None:
+            priced = False
+            continue
+        cost += used["input"] / 1e6 * price[0] + used["output"] / 1e6 * price[1]
+    if not total_calls:
+        return
+    tokens = f"{total_in:,} in + {total_out:,} out over {total_calls} calls"
+    if priced:
+        ui.info(f"est. cost ~${cost:.2f}  ·  {tokens}  ·  estimate only, verify pricing")
+    else:
+        ui.info(f"LLM usage: {tokens} (price unknown for some models)")
+
+
 def run(options=None):
     """Draft a manuscript and write it to output/, with the papers it drew on in a .json beside it.
 
     Args:
         options: "review_file", "plan_file", "sections_file", "backend", "skip" (a set holding
-            "retrieval" or "style"), "style_profile", "accept_sections", "only_estimate" and
-            "output_name", as manage.py parses them.
+            "retrieval" or "style"), "passages", "style_samples", "style_profile",
+            "accept_sections", "only_estimate", "output_name" and "approved", as manage.py parses them.
     """
     options = options or {}
-    skip = options.get("skip") or set()
+    reading = _reading(options)
     loaded = _load_inputs(options.get("review_file"), options.get("plan_file"))
     parsed = _parse_inputs(loaded["review_path"], loaded["plan_path"])
     review_parsed, plan_items = parsed["review_parsed"], parsed["plan_items"]
     assignment = _resolve_assignment(plan_items, loaded["plan_path"], options)
+    from draft.costs import approve_spending, draft_estimate
+    estimate = draft_estimate(plan_items, assignment, review_parsed, reading)
     if options.get("only_estimate"):
-        from draft.costs import draft_estimate
-        print(json.dumps(draft_estimate(plan_items, assignment, review_parsed)))
+        print(json.dumps(estimate))
         return
+    approve_spending(estimate, options.get("approved"))
     ui.header("pepa-draft: sketch")
     ui.info(f"notes:   {loaded['review_path'].name}")
     ui.info(f"outline: {loaded['plan_path'].name}")
@@ -140,11 +182,15 @@ def run(options=None):
     from draft.assemble import run as assemble
     opts = {
         "backend": options.get("backend"),
-        "use_retrieval": "retrieval" not in skip,
-        "use_style": "style" not in skip,
+        "use_retrieval": reading["passages"] > 0,
+        "use_style": reading["style_samples"] > 0,
         "restrict_works": set(review_parsed["works"]) or None,
         "style_profile": options.get("style_profile"),
+        "passages": reading["passages"],
+        "style_samples": reading["style_samples"],
     }
+    from backends import llm
+    llm.reset_usage(options.get("backend"))
     manuscript = assemble(plan_items, assignment, review_parsed, opts)
 
     ui.step("Post-draft checks")
@@ -156,4 +202,5 @@ def run(options=None):
     out_path.write_text(render_markdown(manuscript), encoding="utf-8")
     out_path.with_suffix(".json").write_text(json.dumps({"works": manuscript["works"]}, indent=2), encoding="utf-8")
     _print_summary(manuscript, word_targets, total_target, out_path)
+    _report_cost(options.get("backend"))
     print(out_path)

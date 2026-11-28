@@ -24,6 +24,41 @@ GENERATION_MODEL_DEFAULT = "claude-haiku-4-5-20251001"
 GENERATION_MODEL_QUALITY = "claude-sonnet-5-5"
 CONCURRENCY_DEFAULT = 8
 
+# ---- Tuning, read from environment variables ----
+# The console's Settings page sends these; a variable left unset keeps its default here. They are
+# the most tokens each answer may use: labelling (per sentence, plus 64), learning the shared
+# structures, one blueprint, one outline (written, revised or its tags fixed), and feedback; then
+# the estimate in dollars above which a paid run asks before it spends, unless it was approved.
+TUNING_DEFAULTS = {
+    "PEPAPLAN_MAX_TOKENS_PER_SENTENCE": 16,
+    "PEPAPLAN_MAX_TOKENS_STRUCTURES": 4000,
+    "PEPAPLAN_MAX_TOKENS_BLUEPRINT": 1500,
+    "PEPAPLAN_MAX_TOKENS_OUTLINE": 4000,
+    "PEPAPLAN_MAX_TOKENS_FEEDBACK": 4000,
+    "PEPAPLAN_ASK_ABOVE_DOLLARS": 10,
+}
+
+# The lowest and highest whole number each setting accepts.
+TUNING_RANGES = {
+    "PEPAPLAN_MAX_TOKENS_PER_SENTENCE": (8, 64),
+    "PEPAPLAN_MAX_TOKENS_STRUCTURES": (1000, 32000),
+    "PEPAPLAN_MAX_TOKENS_BLUEPRINT": (500, 32000),
+    "PEPAPLAN_MAX_TOKENS_OUTLINE": (1000, 32000),
+    "PEPAPLAN_MAX_TOKENS_FEEDBACK": (1000, 32000),
+    "PEPAPLAN_ASK_ABOVE_DOLLARS": (0, 10000),
+}
+
+# How much a model that thinks may think: its usual room for thinking times this number.
+# A model that cannot stop thinking still thinks a little when thinking is off.
+THINKING_ROOM = {
+    "off": 1,
+    "usual": 1,
+    "more": 2,
+}
+THINKING = os.environ.get("PEPAPLAN_THINKING") or "usual"
+if THINKING not in THINKING_ROOM:
+    raise SystemExit(f"PEPAPLAN_THINKING is '{THINKING}'. Use one of: {', '.join(THINKING_ROOM)}.")
+
 # `anthropic` calls Claude; `openai-compatible` calls any server that accepts OpenAI's
 # chat format (DeepSeek, Kimi, Qwen, Ollama, vLLM) at llm_base_url.
 BACKENDS = (
@@ -199,3 +234,32 @@ def set_values(updates):
     data.update(updates)
     SECRETS_FILE.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     _secrets_cache["mtime"] = None
+
+
+def read_tuning():
+    """Every tuning setting from its environment variable, else its default, stopping on a value it cannot use."""
+    tuning = dict(TUNING_DEFAULTS)
+    for name in TUNING_DEFAULTS:
+        given = os.environ.get(name, "").strip()
+        if given:
+            tuning[name] = given
+    for name, (low, high) in TUNING_RANGES.items():
+        try:
+            value = int(tuning[name])
+        except ValueError:
+            raise SystemExit(f"{name} must be a whole number, not '{tuning[name]}'.")
+        if value < low or value > high:
+            raise SystemExit(f"{name} must be from {low} to {high}, not {value}.")
+        tuning[name] = value
+    return tuning
+
+
+# ---- Read the tuning once, at import ----
+
+TUNING = read_tuning()
+MAX_TOKENS_PER_SENTENCE = TUNING["PEPAPLAN_MAX_TOKENS_PER_SENTENCE"]
+MAX_TOKENS_STRUCTURES = TUNING["PEPAPLAN_MAX_TOKENS_STRUCTURES"]
+MAX_TOKENS_BLUEPRINT = TUNING["PEPAPLAN_MAX_TOKENS_BLUEPRINT"]
+MAX_TOKENS_OUTLINE = TUNING["PEPAPLAN_MAX_TOKENS_OUTLINE"]
+MAX_TOKENS_FEEDBACK = TUNING["PEPAPLAN_MAX_TOKENS_FEEDBACK"]
+ASK_ABOVE_DOLLARS = TUNING["PEPAPLAN_ASK_ABOVE_DOLLARS"]

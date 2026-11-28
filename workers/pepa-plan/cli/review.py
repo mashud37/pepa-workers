@@ -11,17 +11,19 @@ from backends import llm, prompt
 from cli import costs, items, ui
 from skeleton.build import load as load_library
 
-FEEDBACK_TOKENS = 4000
+FEEDBACK_TOKENS = config.MAX_TOKENS_FEEDBACK
 
 
-def run(input_file=None, only_estimate=False, output_name=None):
+def run(input_file=None, only_estimate=False, output_name=None, approved=None):
     text = _resolve_input(input_file)
     library = load_library()
     skeleton = library["skeletons"][0] if library and library.get("skeletons") else None
+    sent = prompt.review_system() + prompt.review_prompt(text, skeleton)
+    estimate = costs.estimate([{"input_chars": len(sent), "output_tokens": FEEDBACK_TOKENS}])
     if only_estimate:
-        sent = prompt.review_system() + prompt.review_prompt(text, skeleton)
-        print(json.dumps(costs.estimate([{"input_chars": len(sent), "output_tokens": FEEDBACK_TOKENS}])))
+        print(json.dumps(estimate))
         return 0
+    costs.approve_spending(estimate, approved)
     ui.header("Review argumentation")
 
     ui.step("Plan")

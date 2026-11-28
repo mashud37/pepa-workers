@@ -1,5 +1,6 @@
 import re
 
+import config
 from backends import llm, prompt
 
 MOVES = [
@@ -32,7 +33,7 @@ def request(sentences):
     Returns:
         dict with `system`, `prompt`, and `max_tokens`.
     """
-    max_tokens = 16 * len(sentences) + 64
+    max_tokens = config.MAX_TOKENS_PER_SENTENCE * len(sentences) + 64
     return {"system": prompt.moves_system(), "prompt": prompt.moves_prompt(sentences),
             "max_tokens": max_tokens}
 

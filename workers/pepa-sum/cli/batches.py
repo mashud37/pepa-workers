@@ -170,10 +170,11 @@ def main_problem(problems):
     return problems.most_common(1)[0][0]
 
 
-def answered_share(ticket):
-    """How much of a ticket's work its provider has answered, as a whole percentage."""
-    answered = ticket["requests"] - ticket["counts"]["processing"]
-    return round(100 * answered / max(1, ticket["requests"]))
+def answered_count(ticket):
+    """How many of a ticket's requests its provider has finished, counting only what it reports as finished,
+    since OpenAI reports no requests at all while it still checks the file."""
+    counts = ticket["counts"]
+    return counts["succeeded"] + counts["errored"] + counts["canceled"] + counts["expired"]
 
 
 def report_result(ticket):
@@ -210,7 +211,9 @@ def wait():
         for ticket in waiting:
             ticket = refresh(ticket)
             if ticket["state"] == "open":
-                ui.info(f"[{answered_share(ticket)}%] {ticket['papers']} item(s) answered so far")
+                answered = answered_count(ticket)
+                share = round(100 * answered / max(1, ticket["requests"]))
+                ui.info(f"[{share}%] {answered} of {ticket['requests']} request(s) answered, for {ticket['papers']} item(s)")
                 still_open.append(ticket)
             else:
                 code = max(code, report_result(ticket))
@@ -250,7 +253,7 @@ def run(cancel=None, forget=None, as_json=False, wait_for_all=False):
         return 0
     rows = []
     for ticket in tickets:
-        outcome = f"{answered_share(ticket)}% answered"
+        outcome = f"{answered_count(ticket)} of {ticket['requests']} request(s) answered"
         if ticket["state"] == "collected":
             outcome = f"{ticket['result']['done']} written, {ticket['result']['failed']} failed"
         rows.append({

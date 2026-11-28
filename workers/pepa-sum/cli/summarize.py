@@ -2,6 +2,7 @@
 output/, picking serial, parallel, or batch execution by estimated
 wall-clock.
 """
+import math
 import sys
 import time
 from functools import partial
@@ -10,6 +11,7 @@ import config
 from backends import llm
 from cli import batches, items, ui
 from cli.progress import _CHECK, _LABEL_W, ProgressSpinner, StepSpinner
+from paper_names import paper_name
 from render import paper_stem
 
 _DOCS = ("sum", "para", "quote")
@@ -18,15 +20,7 @@ _LABELS = {
     "para": "para_ paragraph rundown",
     "quote": "quote_ salient quotes",
 }
-
-# PDFs that yield fewer characters than this have no usable text layer and are
-# skipped: they produce meaningless LLM output rather than a real summary.
-MIN_TEXT_CHARS = 5000
-
-# Above this estimated dollar cost, a run asks for confirmation before spending.
-COST_CONFIRM_THRESHOLD = 10.0
-# Paper name width in the per-paper progress line before it gets truncated.
-PAPER_NAME_WIDTH = 50
+_CLOSING_COLUMNS = ["Paper", "Why"]
 
 # spaCy/numpy (thinc, blis, MKL/OpenBLAS) each default to one compute thread per
 # core. The local stage already parallelises across papers with a process pool,
@@ -111,8 +105,8 @@ def run(asked=None):
 
 
 def print_estimate(input_dir=None, output_dir=None, force=False, mode=None, more=0):
-    """Print, as one JSON line, how many papers a run would do, its estimated cost, and each mode's time.
-    `more` counts papers not yet in the input folder, such as PDFs still to be prepared.
+    """Print, as one JSON line, how many papers a run would do, how many are too short, its requests, its estimated cost,
+    and each mode's time. `more` counts papers not yet in the input folder, such as PDFs still to be prepared.
     """
     import json
 
@@ -120,12 +114,16 @@ def print_estimate(input_dir=None, output_dir=None, force=False, mode=None, more
     out_dir = output_dir or config.OUTPUT_DIR
     sources = _discover_sources(in_dir) if in_dir.is_dir() else []
     work = _plan_work(sources, out_dir, force, config.load('ON_EXISTING'))["work"]
-    n = len(work) + more
+    load = _estimate_load(work, more)
+    n = load["papers"]
     cost = {}
     for name in _estimate(n):
-        cost[name] = _estimated_cost(n, name)
+        cost[name] = _estimated_cost(load, name)
     print(json.dumps({
         "papers": n,
+        "too_short": load["too_short"],
+        "requests": load["requests"],
+        "split": split_words(load["requests"], n),
         "model": config.model_name(),
         "auto": _select_mode(n, mode) if n else "serial",
         "seconds": _estimate(n),
@@ -327,6 +325,16 @@ def _plans(work, out_dir):
     return [(pdf, todo) for pdf, todo in plans if todo]
 
 
+def _unusable(text):
+    """Why a paper's text cannot be summarised, in plain words, or an empty string when it can."""
+    shortest = config.TUNING["PEPA_MIN_TEXT_CHARS"]
+    if not text:
+        return "no text could be read from it"
+    if len(text) < shortest:
+        return f"too short: {len(text):,} characters of text, and the shortest summarised is {shortest:,}"
+    return ""
+
+
 def _extract_paper(pdf, todo):
     """Worker: read and signal-extract one paper, returning the artifacts inline.
 
@@ -335,18 +343,21 @@ def _extract_paper(pdf, todo):
 
     Returns:
         The `pdf` and its `todo` back, plus `artifacts` holding `text`,
-        `signals` and `passages`, or None when the paper has no usable text.
+        `signals` and `passages`, or None with `why` saying in words why
+        the paper has no usable text.
     """
     from extract import extract_signals, read_document, select_passages
     text = read_document(pdf)
-    if not text or len(text) < MIN_TEXT_CHARS:
-        return {"pdf": pdf, "todo": todo, "artifacts": None}
+    why = _unusable(text)
+    if why:
+        return {"pdf": pdf, "todo": todo, "artifacts": None, "why": why}
     signals = extract_signals(text)
     passages = select_passages(text, signals)
     return {
         "pdf": pdf,
         "todo": todo,
         "artifacts": {"text": text, "signals": signals, "passages": passages},
+        "why": "",
     }
 
 
@@ -358,14 +369,16 @@ def _extract_to_disk(pdf, todo, idx, spool):
 
     Returns:
         The `pdf` and its `todo` back, plus the `path` of the pickle holding
-        (text, signals, passages), or None when the paper has no usable text.
+        (text, signals, passages), or None with `why` saying in words why
+        the paper has no usable text.
     """
     import pickle
 
     from extract import extract_signals, read_document, select_passages
     text = read_document(pdf)
-    if not text or len(text) < MIN_TEXT_CHARS:
-        return {"pdf": pdf, "todo": todo, "path": None}
+    why = _unusable(text)
+    if why:
+        return {"pdf": pdf, "todo": todo, "path": None, "why": why}
     signals = extract_signals(text)
     passages = select_passages(text, signals)
     path = spool / f"{idx}.pkl"
@@ -380,7 +393,8 @@ def _extract_to_spool(plans, spool, n):
     peak memory stays flat regardless of volume.
 
     Returns:
-        The `spooled` (pdf, todo, path) handles and the count of `errors`.
+        The `spooled` (pdf, todo, path) handles, and the `unsummarised` papers
+        as rows of the closing table.
     """
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -398,11 +412,11 @@ def _extract_to_spool(plans, spool, n):
                 try:
                     read = fut.result()
                 except Exception as e:
-                    failures.append(f"[read] {_short(pdf.name)}: {e}")
+                    failures.append(_closing_row(pdf, f"could not be read: {e}"))
                     items.announce("failed", pdf.name, f"read failed: {e}")
                 else:
                     if read["path"] is None:
-                        failures.append(f"[read] {_short(pdf.name)}: no extractable text")
+                        failures.append(_closing_row(pdf, read["why"]))
                         items.announce("failed", pdf.name, "no extractable text")
                     else:
                         spooled.append((pdf, read["todo"], read["path"]))
@@ -410,10 +424,10 @@ def _extract_to_spool(plans, spool, n):
                 sp.advance()
     finally:
         sp.done(f"{len(spooled)}/{n} read"
-                + (f", {len(failures)} failed" if failures else ""))
-    for msg in failures:  # printed after the spinner closes, so the line stays clean
-        ui.error(msg)
-    return {"spooled": spooled, "errors": len(failures)}
+                + (f", {len(failures)} not summarised" if failures else ""))
+    for row in failures:  # printed after the spinner closes, so the line stays clean
+        ui.error(f"{row['Paper']}: {row['Why']}")
+    return {"spooled": spooled, "unsummarised": failures}
 
 
 # ---- Parallel mode (extract across processes, then build across threads) ----
@@ -478,12 +492,13 @@ class _Pipeline:
 
     def __init__(self, plans, out_dir, window):
         self.pending = list(plans)
+        self.total = len(plans)
         self.out_dir = out_dir
         self.window = window
         self.extract_futs = {}
         self.build_futs = {}
         self.done = 0
-        self.errors = 0
+        self.unsummarised = []
 
     def refill(self, px):
         """Submit papers for extraction until the look-ahead window is full."""
@@ -492,22 +507,29 @@ class _Pipeline:
             items.announce("start", pdf.name)
             self.extract_futs[px.submit(_extract_paper, pdf, todo)] = pdf
 
+    def counter(self):
+        """The `[i/N]` of the paper that just finished, whether it was summarised or not."""
+        return f"[{self.done + len(self.unsummarised)}/{self.total}]"
+
+    def fail(self, pdf, why, sp):
+        """Count one paper as not summarised and log it by name with the reason."""
+        row = _closing_row(pdf, why)
+        self.unsummarised.append(row)
+        sp.log(ui.line("error", f"{self.counter()} {row['Paper']}: {why}"))
+        sp.advance()
+
     def on_extracted(self, fut, tx, sp):
-        """Hand one finished extraction to the build pool, or count it as failed."""
+        """Hand one finished extraction to the build pool, or count it as not summarised."""
         pdf = self.extract_futs.pop(fut)
         try:
             read = fut.result()
         except Exception as e:
-            self.errors += 1
-            sp.log(ui.line("error", f"{_short(pdf.name)} read failed: {e}"))
             items.announce("failed", pdf.name, f"read failed: {e}")
-            sp.advance()
+            self.fail(pdf, f"could not be read: {e}", sp)
             return
         if read["artifacts"] is None:
-            self.errors += 1
-            sp.log(ui.line("warn", f"{_short(pdf.name)} no extractable text"))
             items.announce("failed", pdf.name, "no extractable text")
-            sp.advance()
+            self.fail(pdf, read["why"], sp)
             return
         todo = read["todo"]
         job = tx.submit(_build_live, pdf, self.out_dir, todo, read["artifacts"])
@@ -518,16 +540,17 @@ class _Pipeline:
         pdf, todo = self.build_futs.pop(fut)
         try:
             fut.result()
-            self.done += 1
-            built = " ".join(f"{d}_" for d in todo)
-            sp.log(ui.line("ok", f"{_short(pdf.name)} {built}"))
-            items.announce("ok", pdf.name, built)
         except Exception as e:  # per-paper failure: log and continue
-            self.errors += 1
             saved = _maybe_log_truncated(self.out_dir, pdf.name, e)
             extra = " (partial saved for eval)" if saved else ""
-            sp.log(ui.line("error", f"{_short(pdf.name)} build failed: {e}{extra}"))
             items.announce("failed", pdf.name, f"build failed: {e}")
+            self.fail(pdf, f"the model call failed: {e}{extra}", sp)
+            return
+        self.done += 1
+        built = " ".join(f"{d}_" for d in todo)
+        name = paper_name(paper_stem(pdf.name))
+        sp.log(ui.line("ok", f"{self.counter()} {name}: {built}"))
+        items.announce("ok", pdf.name, built)
         sp.advance()
 
     def run(self, px, tx, sp):
@@ -592,13 +615,13 @@ def _run_parallel(work, out_dir, skipped):
             interrupted = True
             pipeline.cancel()
 
-    done, errors = pipeline.done, pipeline.errors
-    sp.done(f"{done}/{n} built" + (f", {errors} failed" if errors else ""))
+    errors = len(pipeline.unsummarised)
+    sp.done(f"{pipeline.done}/{n} built" + (f", {errors} not summarised" if errors else ""))
     if interrupted:
         ui.warn("stopped: finished papers are saved; the rest were cancelled")
 
     ui.step("Done")
-    ui.ok(f"{done} processed, {skipped} skipped, {errors} failed")
+    _close(f"{pipeline.done} processed, {skipped} skipped, {errors} failed", pipeline.unsummarised)
     return 1 if errors else 0
 
 
@@ -612,12 +635,12 @@ def _summary_request(idx, text, signals, passages):
         when the prompt is too large for the model context.
     """
     from backends import SUMMARY_SYSTEM, anthropic_client, build_summary_prompt
-    from documents import summary
 
     prompt = build_summary_prompt(text, signals, passages)
+    ceiling = config.TUNING["PEPA_MAX_TOKENS_BRIEF"]
     # A batch request too large for the context window would fail silently and
     # re-fail on every re-run; catch it here instead.
-    if anthropic_client.would_overflow(SUMMARY_SYSTEM, prompt, summary.MAX_TOKENS):
+    if anthropic_client.would_overflow(SUMMARY_SYSTEM, prompt, ceiling):
         return {"request": None, "cid": None, "oversize": True}
     cid = f"p{idx}s"
     return {
@@ -625,7 +648,7 @@ def _summary_request(idx, text, signals, passages):
             "custom_id": cid,
             "system": SUMMARY_SYSTEM,
             "prompt": prompt,
-            "max_tokens": summary.MAX_TOKENS,
+            "max_tokens": ceiling,
         },
         "cid": cid,
         "oversize": False,
@@ -738,7 +761,10 @@ def _assemble_one_paper(plan, batch_out, out_dir):
 
     if plan["para"] is not None:
         texts = [results.get(c) for c in plan["para"]]
-        if all(t is not None for t in texts):
+        cut_off = any(c in truncated for c in plan["para"])
+        if cut_off:
+            failed = True
+        elif all(t is not None for t in texts):
             write_doc(out_dir, "para", pdf.name, rundown.assemble_rundown(texts))
             wrote = True
         else:
@@ -762,7 +788,7 @@ def _build_batch_requests(spooled, out_dir):
     requests, plans = [], []
     for idx, entry in enumerate(spooled):
         pdf = entry[0]
-        ui.info(f"[{idx + 1}/{total}] {_short(pdf.name)}")
+        ui.info(f"[{idx + 1}/{total}] {paper_name(paper_stem(pdf.name))}")
         built = _plan_one_paper(entry, idx, out_dir, para_llm)
         requests.extend(built["requests"])
         plans.append(built["plan"])
@@ -778,17 +804,17 @@ def assemble_batch(plans, batch_out, out_dir):
     done = errors = 0
     ui.step(f"Assembling results for {len(plans)} paper(s)")
     for pi, plan in enumerate(plans, 1):
-        pdf = plan["pdf"]
-        ui.info(f"[{pi}/{len(plans)}] {_short(pdf.name)}")
+        name = paper_name(paper_stem(plan["pdf"].name))
+        ui.info(f"[{pi}/{len(plans)}] {name}")
         if plan["oversize"]:
             errors += 1
-            ui.error(f"[batch] {_short(pdf.name)}: too large for the model context, skipped")
+            ui.error(f"[batch] {name}: too large for the model context, skipped")
             continue
         outcome = _assemble_one_paper(plan, batch_out, out_dir)
         if outcome["failed"]:
             errors += 1
             extra = " (partial sum_ saved for eval)" if outcome["truncated"] else ""
-            ui.error(f"[batch] {_short(pdf.name)}: incomplete results, re-run to retry{extra}")
+            ui.error(f"[batch] {name}: incomplete results, re-run to retry{extra}")
         elif outcome["wrote"]:
             done += 1
     return {"done": done, "errors": errors}
@@ -815,10 +841,11 @@ def _run_batch(work, out_dir, skipped, wait=False):
     items.announce("total", n)
     try:
         read = _extract_to_spool(plans_in, spool, n)
-        spooled, errors = read["spooled"], read["errors"]
+        spooled, unsummarised = read["spooled"], read["unsummarised"]
+        errors = len(unsummarised)
         if not spooled:
             ui.step("Done")
-            ui.ok(f"0 processed, {skipped} skipped, {errors} failed")
+            _close(f"0 processed, {skipped} skipped, {errors} failed", unsummarised)
             return 1 if errors else 0
 
         prepared = _build_batch_requests(spooled, out_dir)
@@ -827,17 +854,19 @@ def _run_batch(work, out_dir, skipped, wait=False):
         if not requests:
             done = sum(1 for p in plans if p["wrote"])
             ui.step("Done")
-            ui.ok(f"{done} processed, {skipped} skipped, {errors} failed")
+            _close(f"{done} processed, {skipped} skipped, {errors} failed", unsummarised)
             return 1 if errors else 0
 
         provider = llm.batch_provider()
         ui.step(f"Sending {len(requests)} request(s) to {provider} as a batch")
+        ui.info(split_words(len(requests), len(plans)))
         batch_ids = llm.submit_batch(requests)
         ticket = batches.new_ticket(batch_ids, plans, out_dir, len(requests), provider)
     finally:
         shutil.rmtree(spool, ignore_errors=True)
 
-    ui.ok(f"{ticket['papers']} item(s) sent to {provider} as a batch, {skipped} skipped, {errors} failed")
+    _close(f"{ticket['papers']} item(s) sent to {provider} as a batch, {skipped} skipped, {errors} failed",
+           unsummarised)
     if wait:
         return max(batches.wait(), 1 if errors else 0)
     ui.info("Most batches finish within an hour, at most 24 hours. The summaries are written when "
@@ -870,10 +899,16 @@ def _chars_read(read):
     return f"{len(read['artifacts']['text']):,} chars"
 
 
-def _paper_failed(name, message):
-    """Report a paper that could not be summarised, on screen and in the console's progress list."""
-    ui.error(f"{name}: {message}")
-    items.announce("failed", name, message)
+def _not_summarised(pdf, why, detail):
+    """Report a paper that could not be summarised, on screen and in the console's progress list.
+
+    Returns:
+        The paper's row in the closing table.
+    """
+    row = _closing_row(pdf, why)
+    ui.error(f"{row['Paper']}: {why}")
+    items.announce("failed", pdf.name, detail)
+    return row
 
 
 def _run_serial(sources, out_dir, force, on_existing):
@@ -883,16 +918,19 @@ def _run_serial(sources, out_dir, force, on_existing):
 
     ui.info(f"on existing: {on_existing}  ·  reading the next paper while the current "
             "one runs  ·  Ctrl-C to stop after the current paper.")
-    done = errors = stopped = 0
+    done = stopped = 0
+    unsummarised = []
     planned = _serial_jobs(sources, out_dir, force, on_existing)
+    total = len(planned["jobs"])
     queue = iter(planned["jobs"])
-    items.announce("total", len(planned["jobs"]))
+    items.announce("total", total)
 
     with ThreadPoolExecutor(max_workers=1) as ex:
         pending = _submit_next(queue, out_dir, ex)
         while pending is not None:
             pdf, todo, fut = pending["pdf"], pending["todo"], pending["future"]
-            ui.step(pdf.name)
+            position = done + len(unsummarised) + 1
+            ui.step(f"[{position}/{total}] {paper_name(paper_stem(pdf.name))}")
             items.announce("start", pdf.name)
             kept = [d for d in _DOCS if d not in todo]
             for d in kept:
@@ -903,15 +941,13 @@ def _run_serial(sources, out_dir, force, on_existing):
             try:
                 read = _spin("reading + signals", fut.result, _chars_read)
             except Exception as e:
-                _paper_failed(pdf.name, str(e))
-                errors += 1
+                unsummarised.append(_not_summarised(pdf, f"could not be read: {e}", str(e)))
                 pending = _submit_next(queue, out_dir, ex)
                 continue
             # Start the next paper's read now, so it runs while this paper's LLM does.
             nxt = _submit_next(queue, out_dir, ex)
             if read["artifacts"] is None:
-                _paper_failed(pdf.name, "no extractable text")
-                errors += 1
+                unsummarised.append(_not_summarised(pdf, read["why"], "no extractable text"))
                 pending = nxt
                 continue
             try:
@@ -927,15 +963,14 @@ def _run_serial(sources, out_dir, force, on_existing):
             except Exception as e:
                 saved = _maybe_log_truncated(out_dir, pdf.name, e)
                 extra = f" (partial saved to {saved})" if saved else ""
-                _paper_failed(pdf.name, f"{e}{extra}")
-                errors += 1
+                why = f"the model call failed: {e}{extra}"
+                unsummarised.append(_not_summarised(pdf, why, f"{e}{extra}"))
             pending = nxt
 
-    skipped = planned["skipped"]
+    early = ", stopped early" if stopped else ""
     ui.step("Done")
-    ui.ok(f"{done} processed, {skipped} skipped, {errors} failed"
-          + (", stopped early" if stopped else ""))
-    return 1 if errors else 0
+    _close(f"{done} processed, {planned['skipped']} skipped, {len(unsummarised)} failed{early}", unsummarised)
+    return 1 if unsummarised else 0
 
 
 def _serial_jobs(sources, out_dir, force, on_existing):
@@ -955,7 +990,7 @@ def _serial_jobs(sources, out_dir, force, on_existing):
             jobs.append((pdf, True))
         elif len(present) == len(_DOCS) and not force:
             if _keep_existing(pdf.name, on_existing):
-                ui.info(f"skip {_short(pdf.name)} (all documents exist)")
+                ui.info(f"skip {paper_name(paper_stem(pdf.name))} (all documents exist)")
                 skipped += 1
                 continue
             jobs.append((pdf, True))   # fully done but the user chose to overwrite
@@ -1010,8 +1045,76 @@ def _build_docs(pdf, out_dir, todo, artifacts):
 
 # ---- Cost reporting and shared helpers ----
 
-def _estimated_cost(n, mode):
-    """The list-price cost of summarising n papers in this mode: nothing for a model on this computer, None when the model has no known price."""
+def _paper_size(source):
+    """A paper's text length, body length and paragraph count for the cost estimate, or `too_short` set.
+    A text file is measured by its size on disk, without reading it, so a large library is estimated
+    quickly; a PDF, or None for a paper still to be prepared, counts as the typical paper."""
+    text_chars = config.TYPICAL_TEXT_CHARS
+    if source is not None and source.suffix.lower() != ".pdf":
+        text_chars = source.stat().st_size
+    if text_chars < config.TUNING["PEPA_MIN_TEXT_CHARS"]:
+        return {"too_short": True}
+    body_chars = text_chars * config.TYPICAL_BODY_CHARS // config.TYPICAL_TEXT_CHARS
+    shortest = config.TUNING["PEPA_PARAGRAPH_MIN_CHARS"]
+    longest = config.TUNING["PEPA_PARAGRAPH_MAX_CHARS"]
+    middle_length = (shortest + longest) // 2
+    return {
+        "too_short": False,
+        "text_chars": text_chars,
+        "body_chars": body_chars,
+        "paragraphs": body_chars // middle_length,
+    }
+
+
+def _paper_load(size, text_budget, rundown_by_model):
+    """What one paper asks of the model: its `requests`, the characters `sent`, and the characters `written` back."""
+    sent = min(size["text_chars"], text_budget) + config.BRIEF_PROMPT_CHARS
+    written = config.BRIEF_ANSWER_CHARS
+    parts = 0
+    if rundown_by_model:
+        parts = math.ceil(size["paragraphs"] / config.TUNING["PEPA_RUNDOWN_PARAGRAPHS"])
+        sent += size["body_chars"] + parts * config.RUNDOWN_PART_CHARS
+        written += size["paragraphs"] * config.SENTENCE_CHARS
+    return {"requests": 1 + parts, "sent": sent, "written": written}
+
+
+def _estimate_load(work, more):
+    """Add up what the papers to do ask of the model; `more` papers still to be prepared count as typical papers."""
+    sources = [source for source, _regen in work] + [None] * more
+    text_budget = config.text_budget()
+    rundown_by_model = config.load('PARA_METHOD') == "llm"
+    total = {"papers": 0, "too_short": 0, "requests": 0, "sent": 0, "written": 0}
+    for source in sources:
+        size = _paper_size(source)
+        if size["too_short"]:
+            total["too_short"] += 1
+            continue
+        load = _paper_load(size, text_budget, rundown_by_model)
+        total["papers"] += 1
+        total["requests"] += load["requests"]
+        total["sent"] += load["sent"]
+        total["written"] += load["written"]
+    return total
+
+
+def split_words(requests, papers):
+    """How the papers' requests are split, in words, for the estimate and the batch log."""
+    counted = f"{_count(requests, 'request')} for {_count(papers, 'paper')}"
+    if config.load('PARA_METHOD') != "llm":
+        return f"{counted}: one brief each, and the paragraph accounts are written on this computer"
+    size = config.TUNING["PEPA_RUNDOWN_PARAGRAPHS"]
+    return f"{counted}: each paragraph account is sent in parts of {_count(size, 'paragraph')}"
+
+
+def _count(number, word):
+    """A count with its word, made plural unless the count is one: "1 paper", "99 papers"."""
+    if number == 1:
+        return f"{number:,} {word}"
+    return f"{number:,} {word}s"
+
+
+def _estimated_cost(load, mode):
+    """The list-price cost of the estimated load in this mode: nothing for a model on this computer, None when the model has no known price."""
     if config.model_on_this_computer():
         return 0.0
     price = config.price_per_mtok()
@@ -1019,34 +1122,46 @@ def _estimated_cost(n, mode):
         return None
     model = config.model_name()
     ratio = config.chars_per_token(model)
-    total_in = n * config.PAPER_INPUT_CHARS / ratio
-    total_out = n * config.PAPER_OUTPUT_CHARS / ratio
+    total_in = load["sent"] / ratio
+    total_out = load["written"] / ratio
     if llm.thinks(model):
-        total_out += n * config.PAPER_THINKING_TOKENS
+        share = config.thinking_level()["estimate"]
+        total_out += load["requests"] * config.THINKING_TOKENS_PER_REQUEST * share
     cost = total_in / 1e6 * price[0] + total_out / 1e6 * price[1]
     if mode == "batch":
         cost *= 0.5
     return cost
 
 
-def _preflight_cost_check(work, mode, approved, threshold=COST_CONFIRM_THRESHOLD):
-    """Show the estimated cost and stop above the approved amount; above the threshold, go on only when
-    the run was approved or the user says yes. `approved` is None, or the most the user agreed to spend.
+def _preflight_cost_check(work, mode, approved):
+    """Show the estimated cost and stop above the approved amount; above the spend set to ask at, or without
+    a list price, go on only when the run was approved or the user says yes. `approved` is None, or the
+    most the user agreed to spend.
     """
-    cost = _estimated_cost(len(work), mode)
-    if not work or cost is None:
+    if not work:
+        return
+    load = _estimate_load(work, 0)
+    cost = _estimated_cost(load, mode)
+    if cost == 0:
         return
     model = config.model_name()
+    if cost is None:
+        ui.warn(f"No list price on file for {model}, so the cost cannot be estimated.")
+        if approved is not None:
+            return
+        if not ui.confirm("Spend without an estimate?", default_yes=False):
+            raise SystemExit("Stopped before spending: this model has no list price on file.")
+        return
     if approved is not None and cost > approved:
         raise SystemExit(
-            f"Stopped before spending: {len(work)} papers would cost about ${cost:.2f}, more than the "
+            f"Stopped before spending: {load['papers']} papers would cost about ${cost:.2f}, more than the "
             f"${approved:.2f} approved. Open Process papers again for the new estimate."
         )
-    if cost <= threshold:
+    if cost <= config.TUNING["PEPA_ASK_ABOVE_DOLLARS"]:
         ui.info(f"Est. cost ~${cost:.2f} ({model})")
         return
     ui.warn(f"Estimated cost: ~${cost:.2f} ({model})")
-    if approved:
+    if approved is not None:
         return
     if not ui.confirm("Cost exceeds threshold, proceed?", default_yes=False):
         raise SystemExit("Stopped before spending. Approve the cost in the console's Process papers, or run with --approve-cost.")
@@ -1079,9 +1194,16 @@ def _fmt(seconds):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def _short(name, width=PAPER_NAME_WIDTH):
-    truncated = name[:width] + "..." if len(name) > width else name
-    return truncated.ljust(width + 3)
+def _closing_row(pdf, why):
+    """One paper that was not summarised, as a row of the run's closing table."""
+    return {"Paper": paper_name(paper_stem(pdf.name)), "Why": why}
+
+
+def _close(summary, unsummarised):
+    """Print the run's closing line, then a table naming every paper not summarised and why."""
+    ui.ok(summary)
+    if unsummarised:
+        ui.table(unsummarised, _CLOSING_COLUMNS)
 
 
 def _log_truncated(out_dir, source_name, partial):

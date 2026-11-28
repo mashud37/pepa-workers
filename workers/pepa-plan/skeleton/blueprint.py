@@ -87,7 +87,7 @@ def _synthesise_move(skeleton, move, intent, sections):
     raw = llm.complete(
         prompt.blueprint_system(),
         prompt.blueprint_prompt(skeleton, move, intent, _sample(sections)),
-        max_tokens=1500,
+        max_tokens=config.MAX_TOKENS_BLUEPRINT,
         quality=True,
     )
     data = _parse_json(raw)

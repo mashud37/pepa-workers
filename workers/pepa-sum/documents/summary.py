@@ -3,12 +3,8 @@ signals.
 """
 import re
 
+import config
 from backends import SUMMARY_SYSTEM, SUMMARY_TEMPLATE, Truncated, build_summary_prompt, complete
-
-# One constant for the brief's output budget, shared by the live and batch paths.
-# A full brief runs long: 2000 tokens cut off the closing fields (conclusion,
-# future research), so the budget is 4000 with truncation now flagged, not silent.
-MAX_TOKENS = 4000
 
 # The template's bold field labels (**Question & context:**, **Methods:**, ...),
 # read straight from the contract so this never drifts from the prompt.
@@ -45,12 +41,13 @@ def has_template(text):
 
 
 def build(text, signals, passages):
+    ceiling = config.TUNING["PEPA_MAX_TOKENS_BRIEF"]
     try:
         body = complete(SUMMARY_SYSTEM, build_summary_prompt(text, signals, passages),
-                        max_tokens=MAX_TOKENS, flag_truncation=True)
+                        max_tokens=ceiling, flag_truncation=True)
     except Truncated as e:
         raise InvalidSummary(
-            f"summary hit the {MAX_TOKENS}-token output limit before completing",
+            f"summary hit the {ceiling}-token output limit before completing",
             partial=e.text,
         )
     if not has_template(body):

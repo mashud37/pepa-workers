@@ -19,11 +19,11 @@ CLOUD_RUN_HOST = ".run.app"
 # Ollama's own port: a model it serves thinks before answering unless asked not to, which on a laptop's processor takes minutes.
 OLLAMA_PORT = ":11434"
 OPENAI_ADDRESS = os.environ.get("PEPA_OPENAI_ADDRESS", "https://api.openai.com/v1")
-# OpenAI's reasoning models count their thinking in the output limit, so they get this much more room.
-OPENAI_REASONING_TOKENS = 16000
 SIGN_IN_SECONDS = 1800
 # OpenAI's models that answer without thinking first; its newer models think, and bill it as output.
 ANSWERS_WITHOUT_THINKING = ("gpt-4",)
+# OpenAI's models that think at one fixed effort only.
+FIXED_EFFORT = "-pro"
 # OpenAI's Batch API: answers within 24 hours at half price, and only at OpenAI's own address.
 BATCH_ENDPOINT = "/v1/chat/completions"
 BATCH_MAX_REQUESTS = 50_000
@@ -106,18 +106,40 @@ def reasons(model):
     return not model.startswith(ANSWERS_WITHOUT_THINKING)
 
 
-def output_limit(base_url, max_tokens):
-    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens."""
-    if base_url.rstrip("/") == OPENAI_ADDRESS:
-        return {"max_completion_tokens": max_tokens + OPENAI_REASONING_TOKENS}
-    return {"max_tokens": max_tokens}
+def output_limit(base_url, model, max_tokens):
+    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens,
+    and those that think count their thinking in it, so they get the thinking room on top."""
+    if base_url.rstrip("/") != OPENAI_ADDRESS.rstrip("/"):
+        return {"max_tokens": max_tokens}
+    room = 0
+    if reasons(model):
+        room = config.thinking_room()
+    return {"max_completion_tokens": max_tokens + room}
 
 
-def thinking_off(base_url):
-    """The request field that turns thinking off on an Ollama server, or nothing for any other server, which may not know it."""
-    if OLLAMA_PORT in base_url:
+def least_effort(model):
+    """The least thinking an OpenAI model takes: "low" for the o-series, "minimal" for gpt-5 and its mini and nano, "none" for later ones."""
+    if model.startswith("o"):
+        return "low"
+    if model == "gpt-5" or model.startswith("gpt-5-"):
+        return "minimal"
+    return "none"
+
+
+def thinking_fields(connection):
+    """The request field that sets how much the model thinks: none on an Ollama server, the thinking setting's
+    effort for OpenAI's own models that take one, and nothing for any other server, which may not know the field."""
+    if OLLAMA_PORT in connection["base_url"]:
         return {"reasoning_effort": "none"}
-    return {}
+    model = connection["model"]
+    at_openai = connection["base_url"].rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+    can_change = reasons(model) and not model.endswith(FIXED_EFFORT)
+    effort = config.thinking_level()["openai_effort"]
+    if not at_openai or not can_change or not effort:
+        return {}
+    if effort == "least":
+        effort = least_effort(model)
+    return {"reasoning_effort": effort}
 
 
 def drop_thinking(text):
@@ -152,9 +174,9 @@ def complete(system, prompt, max_tokens):
             reply = client.chat.completions.create(
                 model=connection["model"],
                 messages=messages,
-                **output_limit(connection["base_url"], max_tokens),
+                **output_limit(connection["base_url"], connection["model"], max_tokens),
                 extra_headers=cloud_run_headers(connection["base_url"]),
-                extra_body=thinking_off(connection["base_url"]),
+                extra_body=thinking_fields(connection),
             )
     except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
         raise RuntimeError(f"LLM server unavailable at {connection['base_url']}: {error}")
@@ -221,7 +243,8 @@ def batch_line(request, connection):
             {"role": "user", "content": request["prompt"]},
         ],
     }
-    body.update(output_limit(connection["base_url"], request["max_tokens"]))
+    body.update(output_limit(connection["base_url"], connection["model"], request["max_tokens"]))
+    body.update(thinking_fields(connection))
     line = {"custom_id": request["custom_id"], "method": "POST", "url": BATCH_ENDPOINT, "body": body}
     return json.dumps(line)
 

@@ -25,6 +25,8 @@ OPENAI_REASONING_TOKENS = 16000
 SIGN_IN_SECONDS = 1800
 # OpenAI's models that answer without thinking first; its newer models think, and bill it as output.
 ANSWERS_WITHOUT_THINKING = ("gpt-4",)
+# OpenAI's models that think at one fixed effort only.
+FIXED_EFFORT = "-pro"
 # OpenAI's Batch API: answers within 24 hours at half price, and only at OpenAI's own address.
 BATCH_ENDPOINT = "/v1/chat/completions"
 BATCH_MAX_REQUESTS = 50_000
@@ -85,17 +87,39 @@ def cloud_run_headers(base_url):
         return {"X-Serverless-Authorization": f"Bearer {_sign_in['token']}"}
 
 
-def output_limit(base_url, max_tokens):
-    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens."""
-    if base_url.rstrip("/") == OPENAI_ADDRESS:
-        return {"max_completion_tokens": max_tokens + OPENAI_REASONING_TOKENS}
-    return {"max_tokens": max_tokens}
+def output_limit(base_url, model, max_tokens):
+    """The output limit field this server takes: OpenAI's own models refuse max_tokens and want max_completion_tokens,
+    and those that think count their thinking in it, so they get the thinking room on top."""
+    if base_url.rstrip("/") != OPENAI_ADDRESS.rstrip("/"):
+        return {"max_tokens": max_tokens}
+    room = 0
+    if reasons(model):
+        room = OPENAI_REASONING_TOKENS * config.THINKING_ROOM[config.THINKING]
+    return {"max_completion_tokens": max_tokens + room}
 
 
-def thinking_off(base_url):
-    """The request field that turns thinking off on an Ollama server, or nothing for any other server, which may not know it."""
+def least_effort(model):
+    """The least thinking an OpenAI model takes: "low" for the o-series, "minimal" for gpt-5 and its mini and nano, "none" for later ones."""
+    if model.startswith("o"):
+        return "low"
+    if model == "gpt-5" or model.startswith("gpt-5-"):
+        return "minimal"
+    return "none"
+
+
+def thinking_fields(base_url, model):
+    """The request field for how much the model thinks: always off on an Ollama server; for OpenAI's own models
+    that take an effort, the least they take when thinking is off and high when it is more; else nothing."""
     if OLLAMA_PORT in base_url:
         return {"reasoning_effort": "none"}
+    on_openai = base_url.rstrip("/") == OPENAI_ADDRESS.rstrip("/")
+    can_change = not model.startswith(ANSWERS_WITHOUT_THINKING) and not model.endswith(FIXED_EFFORT)
+    if not on_openai or not can_change:
+        return {}
+    if config.THINKING == "off":
+        return {"reasoning_effort": least_effort(model)}
+    if config.THINKING == "more":
+        return {"reasoning_effort": "high"}
     return {}
 
 
@@ -125,9 +149,9 @@ def _send(client, connection, model, messages, max_tokens):
             reply = client.chat.completions.create(
                 model=model,
                 messages=messages,
-                **output_limit(connection["base_url"], max_tokens),
+                **output_limit(connection["base_url"], model, max_tokens),
                 extra_headers=cloud_run_headers(connection["base_url"]),
-                extra_body=thinking_off(connection["base_url"]),
+                extra_body=thinking_fields(connection["base_url"], model),
             )
     except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
         raise RuntimeError(f"LLM server unavailable at {connection['base_url']}: {error}")
@@ -238,7 +262,8 @@ def batch_files(requests, connection):
                     {"role": "user", "content": request["prompt"]},
                 ],
             }
-            body.update(output_limit(connection["base_url"], request["max_tokens"]))
+            body.update(output_limit(connection["base_url"], model, request["max_tokens"]))
+            body.update(thinking_fields(connection["base_url"], model))
             line = json.dumps({"custom_id": request["custom_id"], "method": "POST", "url": BATCH_ENDPOINT, "body": body})
             line_bytes = len(line.encode("utf-8")) + 1
             if lines and (len(lines) >= BATCH_MAX_REQUESTS or size + line_bytes > BATCH_MAX_BYTES):

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from extract import categorise, marks, pdf, workers
+from paper_names import paper_name
 
 from . import items, ui
 
@@ -43,6 +44,10 @@ def run(cfg: dict, file: str | None = None, force: bool = False) -> None:
     if file:
         pdfs = [p for p in pdfs if p.name == file]
     if not pdfs:
+        prepared = len(categorise.scan_existing(out_dir)["names"]) if out_dir.is_dir() else 0
+        if prepared and not file:
+            ui.ok(f"Nothing new to prepare in {src}: {prepared} prepared text files are in {out_dir.resolve()}")
+            return
         raise SystemExit(f"No PDFs to prepare in {src}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -136,7 +141,7 @@ def _categorise_phase(pdfs: list, out_dir: Path, cfg: dict) -> dict:
             futures = {pool.submit(categorise.scan_one, p): p for p in to_scan}
             for i, fut in enumerate(as_completed(futures), 1):
                 path = futures[fut]
-                ui.info(f"[{i}/{len(to_scan)}] {path.name}")
+                ui.info(f"[{i}/{len(to_scan)}] {paper_name(path.stem)}")
                 scan = fut.result()
                 if scan is None:
                     ui.warn("  unreadable, skipping")
@@ -175,13 +180,13 @@ def _run_phase(phase: dict, files: list, out_dir: Path, cfg: dict,
                 try:
                     outcome = fut.result()
                     result, warnings = outcome["result"], outcome["warnings"]
-                    ui.ok(f"{path.name}: {result}")
+                    ui.ok(f"{paper_name(path.stem)}: {result}")
                     items.announce("ok", path.name, result)
                     for w in warnings:
                         ui.warn(f"    {w}")
                         warns.append((path.name, w))
                 except Exception as e:
-                    ui.error(f"{path.name}: {e}")
+                    ui.error(f"{paper_name(path.stem)}: {e}")
                     items.announce("failed", path.name, str(e))
     except KeyboardInterrupt:
         raise SystemExit("\nInterrupted.")
@@ -190,7 +195,7 @@ def _run_phase(phase: dict, files: list, out_dir: Path, cfg: dict,
 
 def _extract_one(handler, path, out_dir, cfg, counter):
     """Announce a file the moment a worker picks it up, then extract it."""
-    ui.info(f"{counter} {path.name}")
+    ui.info(f"{counter} {paper_name(path.stem)}")
     items.announce("start", path.name)
     started = time.time()
     outcome = handler(path, out_dir, cfg)
@@ -215,12 +220,14 @@ def _live_clear() -> None:
         sys.stderr.flush()
 
 
-def _report_progress(i: int, name: str, n: int, done: int, total: int) -> None:
-    """Show OCR page progress: a live line in a terminal, a log line every few pages elsewhere, and the console's item row."""
-    _live(f"[{i}/{n}] {name}: page {done}/{total}")
-    items.announce("progress", name, f"page {done:,} of {total:,}")
+def _report_progress(item: dict, done: int, total: int) -> None:
+    """Show OCR page progress: a live line in a terminal, a log line every few pages elsewhere, and the console's item row.
+    `item` holds the file's "counter" ([i/N]), its "file" name and its "paper" name."""
+    line = f"{item['counter']} {item['paper']}: page {done}/{total}"
+    _live(line)
+    items.announce("progress", item["file"], f"page {done:,} of {total:,}")
     if not sys.stderr.isatty() and done and (done % OCR_LOG_EVERY == 0 or done == total):
-        ui.info(f"[{i}/{n}] {name}: page {done}/{total}")
+        ui.info(line)
 
 
 def _run_ocr_phase(step_label: str, files: list, out_dir: Path, cfg: dict) -> list:
@@ -236,17 +243,18 @@ def _run_ocr_phase(step_label: str, files: list, out_dir: Path, cfg: dict) -> li
     warns: list = []
     for i, path in enumerate(files, 1):
         name = path.name
-        ui.info(f"[{i}/{n}] {name}: OCR starting…")
+        item = {"counter": f"[{i}/{n}]", "file": name, "paper": paper_name(path.stem)}
+        ui.info(f"{item['counter']} {item['paper']}: OCR starting…")
         items.announce("start", name)
         started = time.time()
 
         try:
-            report = functools.partial(_report_progress, i, name, n)
+            report = functools.partial(_report_progress, item)
             outcome = workers.extract_ocr(path, out_dir, cfg, progress=report)
             _clear_outputs(out_dir, path.stem, started)
             result, warnings = outcome["result"], outcome["warnings"]
             _live_clear()
-            ui.ok(f"[{i}/{n}] {name}: {result}")
+            ui.ok(f"{item['counter']} {item['paper']}: {result}")
             items.announce("ok", name, result)
             for w in warnings:
                 ui.warn(f"    {w}")
@@ -256,6 +264,6 @@ def _run_ocr_phase(step_label: str, files: list, out_dir: Path, cfg: dict) -> li
             raise SystemExit("\nInterrupted.")
         except Exception as e:
             _live_clear()
-            ui.error(f"[{i}/{n}] {name}: {e}")
+            ui.error(f"{item['counter']} {item['paper']}: {e}")
             items.announce("failed", name, str(e))
     return warns

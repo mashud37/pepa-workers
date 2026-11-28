@@ -30,7 +30,37 @@ EMBED_MODEL_GEMINI = "gemini-embedding-001"
 EMBED_MODEL_OLLAMA = "nomic-embed-text"
 RETRIEVAL_K = 6
 STYLE_K = 3
-WORD_COUNT_TOLERANCE = 0.15
+
+# ---- Tuning, read from environment variables ----
+# The console's Settings page sends these; a variable left unset keeps its default here. They are
+# how far a section may stray from its target length in per cent, the most tokens an answer
+# may use, per word of the section's target and per word it is short, and the estimate in dollars
+# above which a paid run asks before it spends, unless it was approved.
+TUNING_DEFAULTS = {
+    "PEPADRAFT_WORD_TOLERANCE": 15,
+    "PEPADRAFT_MAX_TOKENS_SECTION": 3,
+    "PEPADRAFT_MAX_TOKENS_LENGTHEN": 3,
+    "PEPADRAFT_ASK_ABOVE_DOLLARS": 10,
+}
+
+# The lowest and highest whole number each setting accepts.
+TUNING_RANGES = {
+    "PEPADRAFT_WORD_TOLERANCE": (5, 50),
+    "PEPADRAFT_MAX_TOKENS_SECTION": (2, 10),
+    "PEPADRAFT_MAX_TOKENS_LENGTHEN": (2, 10),
+    "PEPADRAFT_ASK_ABOVE_DOLLARS": (0, 10000),
+}
+
+# How much a model that thinks may think: its usual room for thinking times this number.
+# A model that cannot stop thinking still thinks a little when thinking is off.
+THINKING_ROOM = {
+    "off": 1,
+    "usual": 1,
+    "more": 2,
+}
+THINKING = os.environ.get("PEPADRAFT_THINKING") or "usual"
+if THINKING not in THINKING_ROOM:
+    raise SystemExit(f"PEPADRAFT_THINKING is '{THINKING}'. Use one of: {', '.join(THINKING_ROOM)}.")
 
 SECTION_TARGETS = {
     "introduction": 500,
@@ -210,3 +240,30 @@ def set_values(updates: dict) -> None:
     with open(SECRETS_FILE, "w", encoding="utf-8") as f:
         _yaml.safe_dump(existing, f, default_flow_style=False)
     _load_secrets.cache_clear()
+
+
+def read_tuning():
+    """Every tuning setting from its environment variable, else its default, stopping on a value it cannot use."""
+    tuning = dict(TUNING_DEFAULTS)
+    for name in TUNING_DEFAULTS:
+        given = os.environ.get(name, "").strip()
+        if given:
+            tuning[name] = given
+    for name, (low, high) in TUNING_RANGES.items():
+        try:
+            value = int(tuning[name])
+        except ValueError:
+            raise SystemExit(f"{name} must be a whole number, not '{tuning[name]}'.")
+        if value < low or value > high:
+            raise SystemExit(f"{name} must be from {low} to {high}, not {value}.")
+        tuning[name] = value
+    return tuning
+
+
+# ---- Read the tuning once, at import ----
+
+TUNING = read_tuning()
+WORD_COUNT_TOLERANCE = TUNING["PEPADRAFT_WORD_TOLERANCE"] / 100
+MAX_TOKENS_SECTION = TUNING["PEPADRAFT_MAX_TOKENS_SECTION"]
+MAX_TOKENS_LENGTHEN = TUNING["PEPADRAFT_MAX_TOKENS_LENGTHEN"]
+ASK_ABOVE_DOLLARS = TUNING["PEPADRAFT_ASK_ABOVE_DOLLARS"]

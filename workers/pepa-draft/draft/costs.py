@@ -1,8 +1,9 @@
-"""Estimate the most a first draft costs, from the plan items and review text each section's call sends.
+"""Estimate what a first draft costs, from the plan items and review text each section's call sends.
 The console shows this estimate before a draft runs.
 """
 import config
 from backends.anthropic_client import thinks
+from cli import ui
 from corpus.parse_review import full_prose
 from draft import prompt as P
 from draft.sections import items_for_section
@@ -52,9 +53,7 @@ CHARS_PER_TOKEN = 3
 REVIEW_CHARS = 2000
 PASSAGE_CHARS = 400
 STYLE_CHARS = 1500
-# A section's call may write three tokens a word of its target, and a call to lengthen it as many again.
-TOKENS_PER_TARGET_WORD = 6
-# Thinking is billed as output; a model that thinks is allowed this much per call at medium effort.
+# Thinking is billed as output; a model that thinks is allowed this much per call at the usual setting.
 THINKING_TOKENS_PER_CALL = 4000
 LOCAL_ADDRESSES = [
     "localhost",
@@ -72,20 +71,24 @@ def price_of(model):
     return PRICES_PER_MILLION.get(best)
 
 
-def draft_estimate(plan_items, assignment, review_parsed):
-    """The most drafting every section with plan items can cost, at list price.
+def draft_estimate(plan_items, assignment, review_parsed, reading):
+    """The estimated cost of drafting every section with plan items, at list price.
+
+    Args:
+        reading: "passages" and "style_samples", how many of each a section's call reads.
 
     Returns:
-        dict with "sections", "input_tokens", "output_tokens", "model", "dollars" (None when the
-        price is not known here, 0 for a server on this computer) and "upto".
+        dict with "sections", "input_tokens", "output_tokens", "model" and "dollars" (None when the
+        price is not known here, 0 for a server on this computer).
     """
     word_targets = targets()
     review_chars = min(len(full_prose(review_parsed)), REVIEW_CHARS)
-    context_chars = review_chars + config.RETRIEVAL_K * PASSAGE_CHARS + config.STYLE_K * STYLE_CHARS
+    context_chars = review_chars + reading["passages"] * PASSAGE_CHARS + reading["style_samples"] * STYLE_CHARS
+    tokens_per_target_word = config.MAX_TOKENS_SECTION + config.MAX_TOKENS_LENGTHEN
     model = draft_model_name()
     thinking = 0
     if thinks(model):
-        thinking = THINKING_TOKENS_PER_CALL
+        thinking = THINKING_TOKENS_PER_CALL * config.THINKING_ROOM[config.THINKING]
     input_chars = 0
     output_tokens = 0
     drafted = 0
@@ -96,7 +99,7 @@ def draft_estimate(plan_items, assignment, review_parsed):
         drafted += 1
         item_chars = sum(len(item["text"]) + len(item["move"]) for item in items)
         input_chars += 2 * (context_chars + item_chars + len(P.SYSTEM_DRAFT) + len(P.SECTION_PROMPT))
-        output_tokens += word_targets[section["key"]] * TOKENS_PER_TARGET_WORD + 2 * thinking
+        output_tokens += word_targets[section["key"]] * tokens_per_target_word + 2 * thinking
     input_tokens = input_chars // CHARS_PER_TOKEN
     price = price_of(model)
     dollars = None
@@ -112,8 +115,40 @@ def draft_estimate(plan_items, assignment, review_parsed):
         "output_tokens": output_tokens,
         "model": model,
         "dollars": dollars,
-        "upto": True,
     }
+
+
+def approve_spending(estimate, approved):
+    """Go on, ask, or stop before the first paid call, from the estimate's dollars and the amount approved.
+
+    Args:
+        estimate: dict with "dollars" (None when the model has no list price) and "model".
+        approved: None without --approve-cost, else the amount it gave (infinity when it gave none).
+
+    Raises:
+        SystemExit: the run stops before spending.
+    """
+    dollars = estimate["dollars"]
+    model = estimate["model"]
+    if dollars == 0:
+        return
+    if dollars is None:
+        ui.warn(f"No list price on file for {model}, so the cost cannot be estimated.")
+        if approved is not None:
+            return
+        if not ui.confirm("Spend without an estimate?", default_yes=False):
+            raise SystemExit("Stopped before spending: this model has no list price on file.")
+        return
+    if approved is not None and dollars > approved:
+        raise SystemExit(f"Stopped before spending: this would cost about ${dollars:.2f}, more than the ${approved:.2f} approved.")
+    if dollars <= config.ASK_ABOVE_DOLLARS:
+        ui.info(f"Est. cost ~${dollars:.2f} ({model})")
+        return
+    ui.warn(f"Estimated cost: ~${dollars:.2f} ({model})")
+    if approved is not None:
+        return
+    if not ui.confirm("Cost exceeds threshold, proceed?", default_yes=False):
+        raise SystemExit("Stopped before spending. Run again with --approve-cost to go ahead.")
 
 
 def draft_model_name():

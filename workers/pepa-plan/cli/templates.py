@@ -2,6 +2,7 @@
 sections and paragraphs an outline should follow, copied from
 example.plan.md and edited by the user.
 """
+import json
 import re
 import shutil
 import sys
@@ -36,8 +37,32 @@ def create(name):
     return dest
 
 
-def run(new=None, show=False):
-    """CLI entry: --new NAME creates a copy; --list/no args open the manager."""
+def sections(path):
+    """The template's sections in order, from its ## headings, as one line."""
+    headings = []
+    for line in read(path).splitlines():
+        if line.startswith("## "):
+            headings.append(line[3:].strip())
+    return "; ".join(headings)
+
+
+def print_json():
+    """Print every template as one JSON line: its name, its file and its sections."""
+    rows = []
+    for path in list_templates():
+        rows.append({
+            "name": path.name.removesuffix(_SUFFIX),
+            "file": str(path.resolve()),
+            "description": sections(path),
+        })
+    print(json.dumps(rows))
+
+
+def run(new=None, show=False, as_json=False):
+    """CLI entry: --new NAME creates a copy; --list prints the templates, as JSON with --json; no args open the manager."""
+    if as_json:
+        print_json()
+        return 0
     ui.header("Plan templates")
     if new:
         dest = create(new)

@@ -127,12 +127,19 @@ _CHARS_PER_TOKEN_BY_MODEL = {
     "claude-opus-5-5": 2.9,
 }
 
-# Characters a typical paper sends to the model (brief plus rundown, system
-# prompts included) and gets back (sum_ plus para_), for the pre-run cost estimate.
-PAPER_INPUT_CHARS = 110_000
-PAPER_OUTPUT_CHARS = 17_500
-# Output tokens a typical paper's calls spend thinking, on a model that thinks, at medium effort.
-PAPER_THINKING_TOKENS = 12_000
+# The median prepared paper: the cost estimate counts a PDF, or a paper still to be prepared,
+# as this one, and takes a text file's body to be the same share of its text.
+TYPICAL_TEXT_CHARS = 49_000
+TYPICAL_BODY_CHARS = 46_000
+# Characters each request adds around the paper's own text: the brief's instructions and
+# key-phrase hints, and one rundown part's instructions and paragraph labels.
+BRIEF_PROMPT_CHARS = 4_000
+RUNDOWN_PART_CHARS = 700
+# Characters the model writes back: one brief, and one sentence per paragraph.
+BRIEF_ANSWER_CHARS = 8_700
+SENTENCE_CHARS = 195
+# Output tokens a model that thinks spends thinking on one request at the usual level.
+THINKING_TOKENS_PER_REQUEST = 2_400
 
 BACKENDS = (
     "anthropic",
@@ -184,7 +191,46 @@ CONTEXT_TOKENS_DEFAULT = 32_768
 CONTEXT_RESERVE_TOKENS = 8_000
 CHARS_PER_TOKEN = 3.5
 
+# ---- Tuning, read from environment variables ----
+# The console's Settings page sends these; a variable left unset keeps its default here.
 
+TUNING_DEFAULTS = {
+    "PEPA_RUNDOWN_PARAGRAPHS": 15,
+    "PEPA_QUOTES": 12,
+    "PEPA_PARAGRAPH_MIN_CHARS": 400,
+    "PEPA_PARAGRAPH_MAX_CHARS": 1500,
+    "PEPA_MIN_TEXT_CHARS": 5000,
+    "PEPA_ASK_ABOVE_DOLLARS": 10,
+    "PEPA_THINKING": "usual",
+    "PEPA_MAX_TOKENS_BRIEF": 4000,
+    "PEPA_MAX_TOKENS_RUNDOWN_PARAGRAPH": 60,
+    "PEPA_MAX_TOKENS_THINKING": 16000,
+}
+
+# The lowest and highest whole number each numeric setting accepts.
+TUNING_RANGES = {
+    "PEPA_RUNDOWN_PARAGRAPHS": (1, 60),
+    "PEPA_QUOTES": (1, 50),
+    "PEPA_PARAGRAPH_MIN_CHARS": (50, 3000),
+    "PEPA_PARAGRAPH_MAX_CHARS": (200, 6000),
+    "PEPA_MIN_TEXT_CHARS": (0, 100_000),
+    "PEPA_ASK_ABOVE_DOLLARS": (0, 10_000),
+    "PEPA_MAX_TOKENS_BRIEF": (1000, 32_000),
+    "PEPA_MAX_TOKENS_RUNDOWN_PARAGRAPH": (20, 400),
+    "PEPA_MAX_TOKENS_THINKING": (1000, 64_000),
+}
+
+# What each thinking level asks of a model that thinks: the effort sent to Claude and to OpenAI
+# (empty sends none, so the model keeps its own default; "least" sends the least the model takes),
+# how many times the thinking room it gets, and how much thinking the cost estimate counts against
+# the usual level. A Claude model that accepts it is told not to think at `off` instead.
+THINKING_LEVELS = {
+    "off": {"claude_effort": "low", "openai_effort": "least", "room": 1, "estimate": 0.5},
+    "usual": {"claude_effort": "medium", "openai_effort": "", "room": 1, "estimate": 1},
+    "more": {"claude_effort": "high", "openai_effort": "high", "room": 2, "estimate": 2},
+}
+# A rundown part's output ceiling is its paragraphs' allowance plus this much.
+RUNDOWN_PART_EXTRA_TOKENS = 200
 
 # One local reading process peaked at 755 MB on a 220,000-character paper, so each gets 800 MB.
 MEMORY_PER_LOCAL_WORKER_MB = 800
@@ -424,3 +470,41 @@ def set_values(updates):
         else:
             data[key] = val
     ENV_FILE.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def read_tuning():
+    """Every tuning setting from its environment variable, else its default, stopping on a value it cannot use."""
+    tuning = dict(TUNING_DEFAULTS)
+    for name in TUNING_DEFAULTS:
+        given = os.environ.get(name, "").strip()
+        if given:
+            tuning[name] = given
+    if tuning["PEPA_THINKING"] not in THINKING_LEVELS:
+        choices = ", ".join(THINKING_LEVELS)
+        raise SystemExit(f"PEPA_THINKING must be one of {choices}, not '{tuning['PEPA_THINKING']}'.")
+    for name, (low, high) in TUNING_RANGES.items():
+        try:
+            value = int(tuning[name])
+        except ValueError:
+            raise SystemExit(f"{name} must be a whole number, not '{tuning[name]}'.")
+        if value < low or value > high:
+            raise SystemExit(f"{name} must be from {low} to {high}, not {value}.")
+        tuning[name] = value
+    if tuning["PEPA_PARAGRAPH_MIN_CHARS"] >= tuning["PEPA_PARAGRAPH_MAX_CHARS"]:
+        raise SystemExit("PEPA_PARAGRAPH_MIN_CHARS must be smaller than PEPA_PARAGRAPH_MAX_CHARS.")
+    return tuning
+
+
+def thinking_level():
+    """What the chosen thinking level asks of a model that thinks; see THINKING_LEVELS."""
+    return THINKING_LEVELS[TUNING["PEPA_THINKING"]]
+
+
+def thinking_room():
+    """Output tokens a model that thinks may spend thinking on one request, on top of its answer."""
+    return TUNING["PEPA_MAX_TOKENS_THINKING"] * thinking_level()["room"]
+
+
+# ---- Read the tuning once, at import ----
+
+TUNING = read_tuning()

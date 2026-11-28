@@ -3,11 +3,11 @@ from pathlib import Path
 
 from extract.config import COMMAND, DATA_ROOT
 from extract.validate import book_groups
+from paper_names import paper_name
 from refine import engine
 
 from . import ui
 
-_MAX_NAME = 46
 REPORT = DATA_ROOT / "data" / "refine_report.md"
 
 
@@ -44,8 +44,7 @@ def run(cfg: dict, apply: bool = False, book: str | None = None) -> None:
     ui.step(f"Step 1/2: Analyse  [{len(items)} book(s)]")
     rows, changed, errors = [], 0, 0
     for i, (stem, group) in enumerate(items, 1):
-        short_stem = stem if len(stem) <= _MAX_NAME else stem[: _MAX_NAME - 3] + "..."
-        ui.info(f"[{i}/{len(items)}] {short_stem}")
+        ui.info(f"[{i}/{len(items)}] {paper_name(stem)}")
         try:
             bk = engine.load_book(stem, group)
             plan = engine.analyse(bk, cfg)

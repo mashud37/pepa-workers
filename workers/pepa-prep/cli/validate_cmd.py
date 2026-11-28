@@ -2,10 +2,9 @@
 from pathlib import Path
 
 from extract import validate
+from paper_names import paper_name
 
 from . import ui
-
-_MAX_STEM = 50
 
 
 def run(cfg: dict, dry: bool = False) -> None:
@@ -31,8 +30,7 @@ def run(cfg: dict, dry: bool = False) -> None:
     total = len(groups)
 
     for i, (stem, group) in enumerate(sorted(groups.items()), 1):
-        short_stem = stem if len(stem) <= _MAX_STEM else stem[: _MAX_STEM - 3] + "..."
-        ui.info(f"[{i}/{total}] {short_stem}")
+        ui.info(f"[{i}/{total}] {paper_name(stem)}")
         rows = validate.grade_book(group)
         graded[stem] = rows
         keep = sum(1 for r in rows if r[4] == "keep")

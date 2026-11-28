@@ -4,9 +4,6 @@ sentence verbatim as a free, model-free rundown.
 """
 import re
 
-_MIN_PARAGRAPH_CHARS = 200
-_MAX_PARAGRAPH_CHARS = 1500
-
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
 
 # Heading that starts the body proper (everything before it is title, authors,
@@ -46,7 +43,7 @@ def body_span(text):
     return text[start:end].strip()
 
 
-def split_paragraphs(text, min_chars=_MIN_PARAGRAPH_CHARS, max_chars=_MAX_PARAGRAPH_CHARS):
+def split_paragraphs(text, min_chars, max_chars):
     blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
     paragraphs, buffer = [], ""
     for block in blocks:

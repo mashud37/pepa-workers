@@ -8,7 +8,7 @@ from cli import install, menu, ui
 
 
 def _build_parser():
-    parser = argparse.ArgumentParser(prog=config.COMMAND, description="pepa-plan")
+    parser = argparse.ArgumentParser(prog=config.COMMAND, description="Outline a paper from the structure of papers like it")
     parser.add_argument("--no-input", action="store_true", help="Never ask a question: each one takes its default answer")
     sub = parser.add_subparsers(dest="command")
 
@@ -40,18 +40,21 @@ def _build_parser():
     ol.add_argument("--no-skeleton", action="store_true", help="Let the model choose the structure instead of a learned skeleton")
     ol.add_argument("--revise", default=None, metavar="FILE", help="Rewrite this earlier outline to follow --feedback, as a new outline")
     ol.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the outline in output/ (default: from the time)")
-    ol.add_argument("--estimate", action="store_true", help="Print the most the outline can cost as JSON, and stop")
+    ol.add_argument("--estimate", action="store_true", help="Print the estimated cost of the outline as JSON, and stop")
+    ol.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
 
     rv = sub.add_parser("review", help="Argumentation-flow feedback on idea or draft")
     rv.add_argument("--input", default=None, metavar="FILE",
                     help="Path to idea or draft file (default: pick from input/)")
     rv.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the feedback in output/ (default: from the time)")
-    rv.add_argument("--estimate", action="store_true", help="Print the most the feedback can cost as JSON, and stop")
+    rv.add_argument("--estimate", action="store_true", help="Print the estimated cost of the feedback as JSON, and stop")
+    rv.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
 
     tp = sub.add_parser("template", help="Manage plan templates (section/paragraph progressions)")
     tp.add_argument("--new", default=None, metavar="NAME",
                     help="Create a new template by copying the example")
     tp.add_argument("--list", action="store_true", help="List existing templates")
+    tp.add_argument("--json", action="store_true", help="Print each template's name, file and sections as one JSON line")
 
     cf = sub.add_parser("config", help="Show effective configuration")
     cf.add_argument("--json", action="store_true", help="Print the settings as one JSON line")
@@ -89,13 +92,14 @@ def main():
             "revise_file": args.revise,
             "only_estimate": args.estimate,
             "output_name": args.output,
+            "approved": args.approve_cost,
         })
     elif args.command == "template":
         from cli import templates
-        return templates.run(new=args.new, show=args.list)
+        return templates.run(new=args.new, show=args.list, as_json=args.json)
     elif args.command == "review":
         from cli import review
-        return review.run(input_file=args.input, only_estimate=args.estimate, output_name=args.output)
+        return review.run(input_file=args.input, only_estimate=args.estimate, output_name=args.output, approved=args.approve_cost)
     elif args.command == "config":
         from cli import show_config
         return show_config.run(as_json=args.json)

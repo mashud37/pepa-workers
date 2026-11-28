@@ -14,8 +14,8 @@ REFUSED_KEY_MESSAGE = "Anthropic refused the API key: it may have expired or bee
 _MAX_ATTEMPTS = 5
 DEFAULT_MAX_TOKENS = 2000
 
-# Older models do not think unless asked. Newer ones think before
-# they answer, spending the same output limit, so they get room for thinking and a set effort.
+# Older models do not think unless asked. Newer ones think before they answer, spending the
+# same output limit, so they get room for thinking and the effort the thinking setting asks for.
 OLDER_MODELS = (
     "claude-haiku-4-5",
     "claude-sonnet-4-5",
@@ -23,8 +23,17 @@ OLDER_MODELS = (
     "claude-opus-4-5",
     "claude-opus-4-6",
 )
-THINKING_TOKENS = 16000
-EFFORT = "medium"
+
+# How each model that accepts it is told not to think when thinking is off. Claude Opus 5.5 and
+# Fable refuse both ways, so they get the lowest effort instead, with their usual room to think.
+STOP_THINKING = {
+    "claude-sonnet-5-5": {"type": "between_tools"},
+    "claude-sonnet-5": {"type": "disabled"},
+    "claude-opus-5": {"type": "disabled"},
+    "claude-haiku-5-5": {"type": "disabled"},
+    "claude-opus-4-8": {"type": "disabled"},
+    "claude-opus-4-7": {"type": "disabled"},
+}
 
 # Why a batch request that was not answered went unanswered, by its result type.
 BATCH_PROBLEMS = {
@@ -72,18 +81,25 @@ def thinks(model):
     return not model.startswith(OLDER_MODELS)
 
 
+def stops_thinking(model):
+    """Whether thinking is set off and this model accepts being told not to think."""
+    return config.TUNING["PEPA_THINKING"] == "off" and model in STOP_THINKING
+
+
 def _sampling(model):
-    """The extra request fields for this model: an effort for a model that thinks, none for an older one."""
-    if thinks(model):
-        return {"output_config": {"effort": EFFORT}}
-    return {}
+    """The extra request fields for this model: thinking off when it accepts that, else the setting's effort; none for an older model."""
+    if not thinks(model):
+        return {}
+    if stops_thinking(model):
+        return {"thinking": STOP_THINKING[model]}
+    return {"output_config": {"effort": config.thinking_level()["claude_effort"]}}
 
 
 def output_limit(model, answer_tokens):
     """The output limit for this model: the answer's own room, plus room for thinking when it thinks."""
-    if thinks(model):
-        return answer_tokens + THINKING_TOKENS
-    return answer_tokens
+    if not thinks(model) or stops_thinking(model):
+        return answer_tokens
+    return answer_tokens + config.thinking_room()
 
 
 def _estimate_tokens(text):

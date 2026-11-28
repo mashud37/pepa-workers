@@ -7,27 +7,31 @@ from draft.sections import items_for_section
 from draft.template import SECTIONS, targets
 
 
-def _retrieve_for_section(label, section_items, restrict_works):
+def _retrieve_for_section(label, section_items, opts):
     sp = StepSpinner(f"retrieving literature ({label})")
     sp.start()
     passages = []
+    problem = ""
     try:
         from index.retrieve import retrieve
         query = " ".join(item["text"][:100] for item in section_items[:3])
-        passages = retrieve(query, restrict_bases=restrict_works)
-    except SystemExit:
-        pass
+        passages = retrieve(query, k=opts.get("passages"), restrict_bases=opts.get("restrict_works"))
+    except SystemExit as error:
+        problem = f"No passages from the literature for {label}: {error.code}"
     finally:
         sp.done(f"{len(passages)} passages")
+    if problem:
+        ui.warn(problem)
     return passages
 
 
-def _style_for_section(section_items, label, profile=None):
+def _style_for_section(section_items, label, opts):
     try:
         from index.style import retrieve as style_retrieve
         query = section_items[0]["text"] if section_items else label
-        return style_retrieve(query, profile=profile)
-    except Exception:
+        return style_retrieve(query, k=opts.get("style_samples"), profile=opts.get("style_profile"))
+    except Exception as error:
+        ui.warn(f"No samples of your own writing: {error}")
         return []
 
 
@@ -36,8 +40,8 @@ def _draft_section(key, label, section_items, review_text, opts):
     backend = opts.get("backend")
     context = {
         "review_text": review_text,
-        "retrieval": _retrieve_for_section(label, section_items, opts.get("restrict_works")) if opts.get("use_retrieval", True) else [],
-        "style": _style_for_section(section_items, label, opts.get("style_profile")) if opts.get("use_style", True) else [],
+        "retrieval": _retrieve_for_section(label, section_items, opts) if opts.get("use_retrieval", True) else [],
+        "style": _style_for_section(section_items, label, opts) if opts.get("use_style", True) else [],
     }
     sp = StepSpinner(f"drafting {label}")
     sp.start()
@@ -60,7 +64,8 @@ def run(plan_items: list, assignment: dict, review_parsed: dict, opts: dict = No
         plan_items: All parsed plan items.
         assignment: Section assignment dict.
         review_parsed: Parsed review (from corpus/parse_review.py).
-        opts: Options dict. Keys: backend, use_retrieval, use_style, restrict_works, targets.
+        opts: Options dict. Keys: backend, use_retrieval, use_style, restrict_works, targets,
+            passages and style_samples (how many of each a section's call reads).
 
     Returns:
         Dict with keys: sections (list of {key, label, text, words}), total_words, and works
