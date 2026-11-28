@@ -68,14 +68,15 @@ def run(as_json=False):
         ui.warn(f"none in {config.TEMPLATES_DIR.name}/, "
                 f"create one: {config.COMMAND} template --new <name>")
 
-    ui.step("Skeleton library")
-    if config.SKELETONS_FILE.exists():
-        lib = json.loads(config.SKELETONS_FILE.read_text(encoding="utf-8"))
-        n = len(lib.get("skeletons", []))
-        ui.ok(f"present: {n} skeletons from {lib.get('n_papers', '?')} papers "
-              f"({lib.get('generated', '?')[:10]})")
-    else:
-        ui.warn(f"none yet, run: {config.COMMAND} abstract")
+    if config.STRUCTURES_SHIPPED:
+        ui.step("Skeleton library")
+        if config.SKELETONS_FILE.exists():
+            lib = json.loads(config.SKELETONS_FILE.read_text(encoding="utf-8"))
+            n = len(lib.get("skeletons", []))
+            ui.ok(f"present: {n} skeletons from {lib.get('n_papers', '?')} papers "
+                  f"({lib.get('generated', '?')[:10]})")
+        else:
+            ui.warn(f"none yet, run: {config.COMMAND} abstract")
 
     ui.step("API keys")
     ui.info(f"anthropic_api_key: {'present' if settings['anthropic_api_key'] else 'absent'}")

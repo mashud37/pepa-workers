@@ -4,6 +4,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent
+# Learned structures (skeletons and blueprints) wait until a test shows they help, so they live only in the source repository.
+STRUCTURES_SHIPPED = (ROOT / "cli" / "abstract.py").is_file()
 PROJECT = os.environ.get("PEPA_PROJECT")
 DATA_ROOT = Path(PROJECT) / "pepa-plan" if PROJECT else ROOT
 INSTALLED = ROOT.parent.name == "apps"

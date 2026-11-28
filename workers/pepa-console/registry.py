@@ -51,16 +51,11 @@ class App:
         return ROOT / self.name
 
 
-APPS: list[App] = [
+REGISTERED: list[App] = [
     App("pepa-prep", "Turns PDFs into clean text, on this computer", [
         Command("extract", "heavy", "Prepare every PDF in its folder of PDFs to prepare", fields=(
             {"name": "--file", "type": "text", "help": "Only the PDF with this file name"},
             {"name": "--force", "type": "bool", "help": "Prepare again, replacing earlier output"},
-        )),
-        Command("validate", "safe", "Check how well books were split into chapters, changing nothing", default_flags=("-n",)),
-        Command("refine", "safe", "Find chapter boundaries that look wrong; tick the box below to repair them", fields=(
-            {"name": "--apply", "type": "bool", "help": "Repair them instead of only listing them"},
-            {"name": "--book", "type": "text", "help": "Only books whose file name contains this"},
         )),
         Command("install", "safe", "Check that everything it needs is installed"),
     ]),
@@ -197,7 +192,6 @@ APPS: list[App] = [
             {"name": "--input", "type": "file", "help": "File with your idea"},
             {"name": "--literature", "type": "file", "help": "File of notes from Ask"},
             {"name": "--template", "type": "file", "help": "Outline template to follow"},
-            {"name": "--skeleton-id", "type": "text", "help": "Learned structure to follow"},
             {"name": "--feedback", "type": "text", "help": "What to change in the earlier outline"},
             {"name": "--no-skeleton", "type": "bool", "help": "Let the model choose the structure"},
             {"name": "--revise", "type": "file", "help": "An earlier outline to rewrite with those changes"},
@@ -223,6 +217,8 @@ APPS: list[App] = [
         Command("install", "safe", "Check which cloud services are ready to use"),
     ]),
 ]
+# Only the apps that are here: the package leaves out the ones not yet released.
+APPS: list[App] = [app for app in REGISTERED if app.path.exists()]
 
 
 def get_app(name: str) -> App | None:

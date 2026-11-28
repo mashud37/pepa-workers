@@ -1,4 +1,4 @@
-package: pepa-workers
+﻿package: pepa-workers
 version: "0.5.0"
 summary: "Standalone tools that augment academic work: read and condense literature, map a field, find gaps, outline, and draft to test ideas."
 license: "MIT"
@@ -15,6 +15,9 @@ apps:
       - data/eval
       - evaluate
       - cli/eval_cmd.py
+      - cli/validate_cmd.py
+      - cli/split_cmd.py
+      - cli/refine_cmd.py
   pepa-sum:
     released: true
     leave_out: []
@@ -30,8 +33,10 @@ apps:
     leave_out:
       - BRIEFING.md
       - benchmark
+      - cli/abstract.py
+      - cli/blueprint.py
   pepa-draft:
-    released: true
+    released: false
     leave_out: []
   pepa-host:
     released: false

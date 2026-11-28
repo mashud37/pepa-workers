@@ -3,29 +3,22 @@ import argparse
 import io
 import sys
 
-from cli import config_cmd, extract_cmd, install, refine_cmd, split_cmd, ui, validate_cmd
+from cli import config_cmd, extract_cmd, install, ui
 from cli import menu as menu_mod
 from extract import config as cfg_mod
 
 if cfg_mod.EVALUATION_SHIPPED:
     from cli import eval_cmd
+if cfg_mod.BOOK_TOOLS_SHIPPED:
+    from cli import refine_cmd, split_cmd, validate_cmd
 
 
 def _add_pipeline_parsers(sub) -> None:
     ex = sub.add_parser("extract", help="Categorise and extract PDFs to markdown")
     ex.add_argument("--file", metavar="NAME", help="Only the PDF with this file name")
     ex.add_argument("-f", "--force", action="store_true", help="Prepare again, replacing earlier output")
-    v = sub.add_parser("validate", help="Grade book chapters, quarantine junk, renumber")
-    v.add_argument("-n", "--dry-run", action="store_true", help="Report only, move nothing")
-    sp = sub.add_parser("split", help="Manually correct chapter boundaries in any book")
-    sp.add_argument("--file", metavar="PATH_OR_STEM",
-                    help="Path or stem of a specific book (omit for interactive search)")
-    rf = sub.add_parser("refine", help="Repair chapter files from text signals: merge "
-                        "over-splits, split merged chapters, demote junk headings")
-    rf.add_argument("--apply", action="store_true",
-                    help="Write the repairs (default: diagnosis report only)")
-    rf.add_argument("--book", metavar="STEM",
-                    help="Only refine books whose stem contains STEM")
+    if cfg_mod.BOOK_TOOLS_SHIPPED:
+        _add_book_parsers(sub)
     cf = sub.add_parser("config", help="Show the settings; any flag saves it without asking")
     cf.add_argument("--input-folder", default=None, metavar="DIR", help="Folder of PDFs to prepare")
     cf.add_argument("--output-folder", default=None, metavar="DIR", help="Folder for the markdown")
@@ -37,6 +30,20 @@ def _add_pipeline_parsers(sub) -> None:
     cf.add_argument("--tesseract", default=None, dest="tesseract_cmd", metavar="PATH", help="Tesseract executable")
     cf.add_argument("--json", action="store_true", help="Print the settings as one JSON line")
     sub.add_parser("install", help="Check dependencies")
+
+
+def _add_book_parsers(sub) -> None:
+    v = sub.add_parser("validate", help="Grade book chapters, quarantine junk, renumber")
+    v.add_argument("-n", "--dry-run", action="store_true", help="Report only, move nothing")
+    sp = sub.add_parser("split", help="Manually correct chapter boundaries in any book")
+    sp.add_argument("--file", metavar="PATH_OR_STEM",
+                    help="Path or stem of a specific book (omit for interactive search)")
+    rf = sub.add_parser("refine", help="Repair chapter files from text signals: merge "
+                        "over-splits, split merged chapters, demote junk headings")
+    rf.add_argument("--apply", action="store_true",
+                    help="Write the repairs (default: diagnosis report only)")
+    rf.add_argument("--book", metavar="STEM",
+                    help="Only refine books whose stem contains STEM")
 
 
 def _add_eval_parsers(sub) -> None:
@@ -59,6 +66,7 @@ def _dispatch(args, cfg):
         "extract": lambda: extract_cmd.run(cfg, file=args.file, force=args.force),
         "split": lambda: split_cmd.run(cfg, file=args.file),
         "validate": lambda: validate_cmd.run(cfg, dry=args.dry_run),
+        "refine": lambda: refine_cmd.run(cfg, apply=args.apply, book=args.book),
         "install": lambda: install.run(),
         "config": lambda: config_cmd.run(cfg, {
             "input_folder": args.input_folder,
@@ -70,7 +78,6 @@ def _dispatch(args, cfg):
             "ocr_dpi": args.ocr_dpi,
             "tesseract_cmd": args.tesseract_cmd,
         }, as_json=args.json),
-        "refine": lambda: refine_cmd.run(cfg, apply=args.apply, book=args.book),
         "label": lambda: eval_cmd.label(cfg, args.input),
         "score": lambda: eval_cmd.score(cfg),
         "label-chapters": lambda: eval_cmd.label_chapters(cfg, args.input),

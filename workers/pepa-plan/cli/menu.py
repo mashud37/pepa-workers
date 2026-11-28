@@ -1,15 +1,19 @@
 import config
 from cli import ui
 
-_ACTIONS = [
+STRUCTURE_ACTIONS = [
     ("Build skeletons",      "learn paragraph structures from pepa-sum corpus", "abstract"),
     ("Build blueprints",     "within-section paragraph progression per skeleton move", "blueprint"),
-    ("Outline a paper",      "idea → template/skeleton → paragraph-by-paragraph plan", "outline"),
+]
+_ACTIONS = [
+    ("Outline a paper",      "idea → template or the model's own structure → paragraph-by-paragraph plan", "outline"),
     ("Plan templates",       "create/edit your own section/paragraph progressions", "templates"),
     ("Review argumentation", "argumentation-flow feedback on idea or draft", "review"),
-    ("Show config",          "paths, models, skeleton library status", "show_config"),
+    ("Show config",          "paths, models and templates", "show_config"),
     ("Install / setup",      "create secrets.yaml, check deps", "install"),
 ]
+if config.STRUCTURES_SHIPPED:
+    _ACTIONS = STRUCTURE_ACTIONS + _ACTIONS
 
 
 def _run(module_name: str) -> None:
@@ -35,6 +39,8 @@ def _status():
         ui.info(f"corpus: {count} para files  |  {config.load()['corpus_dir'].name}/")
     except Exception:
         ui.warn("corpus not found, run Install / setup to check paths")
+    if not config.STRUCTURES_SHIPPED:
+        return
 
     if config.SKELETONS_FILE.exists():
         import json

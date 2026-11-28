@@ -11,37 +11,9 @@ def _build_parser():
     parser = argparse.ArgumentParser(prog=config.COMMAND, description="Outline a paper from the structure of papers like it")
     parser.add_argument("--no-input", action="store_true", help="Never ask a question: each one takes its default answer")
     sub = parser.add_subparsers(dest="command")
-
-    ab = sub.add_parser("abstract", help="Build skeleton library from pepa-sum corpus")
-    ab.add_argument("--limit", type=int, default=None, metavar="N",
-                    help="Use only the first N para files")
-    ab.add_argument("--sample", type=int, default=None, metavar="N",
-                    help="Use a random sample of N para files")
-    ab.add_argument("--mode", default=None, choices=("auto", "serial", "parallel", "batch"),
-                    help="Labelling execution mode (default: auto, picks by est. time)")
-    ab.add_argument("--estimate", action="store_true", help="Print the papers to label, each mode's time and the cost as JSON, then stop")
-    ab.add_argument("--more", type=int, default=0, help="With --estimate, count this many papers more than the corpus holds")
-    ab.add_argument("--with-blueprints", action="store_true", help="Then build the within-section blueprints too")
-    ab.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
-
-    sub.add_parser("blueprint", help="Build within-section paragraph-progression blueprints")
-
-    ol = sub.add_parser("outline", help="Generate a paragraph-by-paragraph outline")
-    ol.add_argument("--input", default=None, metavar="FILE",
-                    help="Path to idea file (default: pick from input/ or prompt)")
-    ol.add_argument("--literature", default=None, metavar="FILE",
-                    help="Optional literature notes file")
-    ol.add_argument("--template", default=None, metavar="FILE",
-                    help="Plan template to follow (default: pick, else a skeleton)")
-    ol.add_argument("--skeleton-id", default=None, metavar="ID",
-                    help="Skeleton ID to use (default: pick interactively)")
-    ol.add_argument("--feedback", default=None, metavar="TEXT",
-                    help="One scripted feedback pass (no interactive loop)")
-    ol.add_argument("--no-skeleton", action="store_true", help="Let the model choose the structure instead of a learned skeleton")
-    ol.add_argument("--revise", default=None, metavar="FILE", help="Rewrite this earlier outline to follow --feedback, as a new outline")
-    ol.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the outline in output/ (default: from the time)")
-    ol.add_argument("--estimate", action="store_true", help="Print the estimated cost of the outline as JSON, and stop")
-    ol.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
+    if config.STRUCTURES_SHIPPED:
+        _add_structure_parsers(sub)
+    _add_outline_parser(sub)
 
     rv = sub.add_parser("review", help="Argumentation-flow feedback on idea or draft")
     rv.add_argument("--input", default=None, metavar="FILE",
@@ -60,6 +32,46 @@ def _build_parser():
     cf.add_argument("--json", action="store_true", help="Print the settings as one JSON line")
     sub.add_parser("install", help="Set up files and check dependencies")
     return parser
+
+
+def _add_structure_parsers(sub):
+    ab = sub.add_parser("abstract", help="Build skeleton library from pepa-sum corpus")
+    ab.add_argument("--limit", type=int, default=None, metavar="N",
+                    help="Use only the first N para files")
+    ab.add_argument("--sample", type=int, default=None, metavar="N",
+                    help="Use a random sample of N para files")
+    ab.add_argument("--mode", default=None, choices=("auto", "serial", "parallel", "batch"),
+                    help="Labelling execution mode (default: auto, picks by est. time)")
+    ab.add_argument("--estimate", action="store_true", help="Print the papers to label, each mode's time and the cost as JSON, then stop")
+    ab.add_argument("--more", type=int, default=0, help="With --estimate, count this many papers more than the corpus holds")
+    ab.add_argument("--with-blueprints", action="store_true", help="Then build the within-section blueprints too")
+    ab.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
+
+    sub.add_parser("blueprint", help="Build within-section paragraph-progression blueprints")
+
+
+def _add_outline_parser(sub):
+    ol = sub.add_parser("outline", help="Generate a paragraph-by-paragraph outline")
+    ol.add_argument("--input", default=None, metavar="FILE",
+                    help="Path to idea file (default: pick from input/ or prompt)")
+    ol.add_argument("--literature", default=None, metavar="FILE",
+                    help="Optional literature notes file")
+    ol.add_argument("--feedback", default=None, metavar="TEXT",
+                    help="One scripted feedback pass (no interactive loop)")
+    ol.add_argument("--revise", default=None, metavar="FILE", help="Rewrite this earlier outline to follow --feedback, as a new outline")
+    ol.add_argument("-o", "--output", default=None, metavar="NAME", help="File name for the outline in output/ (default: from the time)")
+    ol.add_argument("--estimate", action="store_true", help="Print the estimated cost of the outline as JSON, and stop")
+    ol.add_argument("--approve-cost", nargs="?", type=float, const=float("inf"), default=None, metavar="DOLLARS", help="Spend without asking; with an amount, stop before spending if the estimate is higher")
+    if not config.STRUCTURES_SHIPPED:
+        ol.add_argument("--template", default=None, metavar="FILE", help="Plan template to follow (default: pick, else the model chooses the structure)")
+        ol.add_argument("--no-skeleton", action="store_true", help="Let the model choose the structure, as it does without a template")
+        ol.set_defaults(skeleton_id=None)
+        return
+    ol.add_argument("--template", default=None, metavar="FILE",
+                    help="Plan template to follow (default: pick, else a skeleton)")
+    ol.add_argument("--skeleton-id", default=None, metavar="ID",
+                    help="Skeleton ID to use (default: pick interactively)")
+    ol.add_argument("--no-skeleton", action="store_true", help="Let the model choose the structure instead of a learned skeleton")
 
 
 def main():

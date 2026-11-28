@@ -15,8 +15,9 @@ def run():
     _check_deps()
     _check_corpus()
     ui.step("Next steps")
-    ui.info(f"1) {config.COMMAND} abstract: build the skeleton library")
-    ui.info(f"2) {config.COMMAND}: open the menu")
+    if config.STRUCTURES_SHIPPED:
+        ui.info(f"{config.COMMAND} abstract: build the skeleton library")
+    ui.info(f"{config.COMMAND}: open the menu")
     return 0
 
 

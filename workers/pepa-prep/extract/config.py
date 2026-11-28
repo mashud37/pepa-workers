@@ -13,6 +13,8 @@ _CONFIG_PATH = DATA_ROOT / "config.yaml"
 
 # The evaluation harness and its gold data live only in the source repository.
 EVALUATION_SHIPPED = (_ROOT / "evaluate").is_dir()
+# The chapter tools for books wait for the book pipeline, so they too live only in the source repository.
+BOOK_TOOLS_SHIPPED = (_ROOT / "cli" / "split_cmd.py").is_file()
 
 _DEFAULT: dict = {
     "input_folder": "./input",

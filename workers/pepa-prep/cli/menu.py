@@ -1,32 +1,32 @@
 from extract import config as cfg_mod
 
-from . import (
-    config_cmd,
-    extract_cmd,
-    install,
-    refine_cmd,
-    split_cmd,
-    ui,
-    validate_cmd,
-)
+from . import config_cmd, extract_cmd, install, ui
 
 
 def _actions() -> list:
-    actions = [
-        ("Extract PDFs", "categorise and convert PDFs to markdown", extract_cmd.run),
+    actions = [("Extract PDFs", "categorise and convert PDFs to markdown", extract_cmd.run)]
+    if cfg_mod.BOOK_TOOLS_SHIPPED:
+        actions.extend(_book_actions())
+    actions.extend([
+        ("Configure", "set input/output paths and options", config_cmd.main),
+        ("Install / check deps", "verify pypdfium2, pdfplumber, pytesseract, Pillow",
+         lambda cfg: install.run()),
+    ])
+    if cfg_mod.EVALUATION_SHIPPED:
+        actions.extend(_evaluation_actions())
+    return actions
+
+
+def _book_actions() -> list:
+    from . import split_cmd, validate_cmd
+    return [
         ("Validate output", "grade book chapters, quarantine junk, renumber",
          validate_cmd.run),
         ("Split chapters", "manually correct chapter boundaries in any book",
          split_cmd.run),
         ("Refine chapters", "repair over-/under-split chapter files from text signals",
          _run_refine),
-        ("Configure", "set input/output paths and options", config_cmd.main),
-        ("Install / check deps", "verify pypdfium2, pdfplumber, pytesseract, Pillow",
-         lambda cfg: install.run()),
     ]
-    if cfg_mod.EVALUATION_SHIPPED:
-        actions.extend(_evaluation_actions())
-    return actions
 
 
 def _evaluation_actions() -> list:
@@ -62,6 +62,7 @@ def main() -> int:
 
 
 def _run_refine(cfg: dict) -> None:
+    from . import refine_cmd
     refine_cmd.run(cfg)
     if ui.confirm("Apply these repairs now?", default_yes=False):
         refine_cmd.run(cfg, apply=True)

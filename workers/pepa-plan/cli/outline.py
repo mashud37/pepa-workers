@@ -31,7 +31,7 @@ def run(options=None):
     # A user-authored template defines the structure outright; only fall back to a
     # learned skeleton (and its requirement that the library exists) when none is set.
     skeleton = None
-    if not structure and not options.get("no_skeleton"):
+    if not structure and config.STRUCTURES_SHIPPED and not options.get("no_skeleton"):
         skeleton = _resolve_skeleton(options.get("skeleton_id"), no_input)
     blueprint = _resolve_blueprint(skeleton) if skeleton else None
     estimate = outline_estimate(prompt.outline_system() + prompt.outline_prompt(idea, literature, skeleton, structure, blueprint), feedback)
@@ -194,7 +194,8 @@ def _resolve_structure(template_file, no_input):
     if not existing or no_input or not sys.stdin.isatty():
         return None
 
-    options = [(p.name, "") for p in existing] + [("No template, use a learned skeleton", "")]
+    no_template = "No template, use a learned skeleton" if config.STRUCTURES_SHIPPED else "No template, let the model choose"
+    options = [(p.name, "") for p in existing] + [(no_template, "")]
     choice = ui.menu("Plan structure", options)
     if choice is None or choice == len(existing):
         return None
