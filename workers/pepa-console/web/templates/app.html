@@ -22,6 +22,7 @@
   {% else %}
   <p class="meta files-empty">{% if place.exists %}Empty{% else %}Not there yet{% endif %}</p>
   {% endif %}
+  {% if place.exists or place.takes_copies %}
   <div class="files-actions">
     {% if place.exists %}<a class="button text" href="{{ url_for('console.browse_page', name=app_name, slot=place.slot) }}">Show all</a>{% endif %}
     {% if place.takes_copies %}
@@ -42,6 +43,7 @@
     </form>
     {% endif %}
   </div>
+  {% endif %}
 </section>
 {% if place.takes_copies %}
 <dialog id="write-{{ place.slot }}" class="dialog wide" aria-labelledby="write-title-{{ place.slot }}">
@@ -62,6 +64,7 @@
 
 {% block content %}
 {% set assigned = key_sources | selectattr("key") | map(attribute="key") | unique | list %}
+{% set from_environment = key_sources | selectattr("environment") | list %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
     <li><a href="{{ url_for('console.apps_page') }}">Workers</a></li>
@@ -75,14 +78,30 @@
   </div>
   <div class="actions">
     {% if key_sources %}
-    <a class="chip chip-link" href="{{ url_for('console.models_page') }}#keys">{% if assigned %}Key: {{ assigned | join(", ") }}{% else %}No key chosen{% endif %}</a>
+    <a class="chip chip-link" href="{{ url_for('console.models_page') }}#keys">{% if from_environment %}Key: from this computer's environment{% elif assigned %}Key: {{ assigned | join(", ") }}, saved on Models{% else %}No key chosen{% endif %}</a>
     {% endif %}
     {% if has_guide %}<a class="button tonal" href="{{ url_for('console.guide_page', name=app.name) }}">How it works</a>{% endif %}
   </div>
 </div>
 
 <datalist id="paths">{% for path in paths %}<option value="{{ path }}">{% endfor %}</datalist>
-<h2 class="section-title">Commands</h2>
+{% if settings %}
+<h2 class="section-title">Settings</h2>
+<form class="card model-card" method="post" action="{{ url_for('console.app_settings', name=app.name) }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="fields">
+    {% for field in settings %}
+    {% include "_setting.html" %}
+    {% endfor %}
+  </div>
+  <div class="form-actions"><button class="filled">Save</button></div>
+</form>
+{% endif %}
+
+{% set running = namespace(found=False) %}
+{% for command in app.commands %}{% if latest[command.name] and latest[command.name].status == "running" %}{% set running.found = True %}{% endif %}{% endfor %}
+<details class="per-worker commands"{% if running.found %} open{% endif %}>
+<summary>More: commands</summary>
 <div class="list">
   {% for command in app.commands %}
   {% set job = latest[command.name] %}
@@ -137,19 +156,7 @@
   </details>
   {% endfor %}
 </div>
-
-{% if settings %}
-<h2 class="section-title">Settings</h2>
-<form class="card model-card" method="post" action="{{ url_for('console.app_settings', name=app.name) }}">
-  <input type="hidden" name="token" value="{{ token }}">
-  <div class="fields">
-    {% for field in settings %}
-    {% include "_setting.html" %}
-    {% endfor %}
-  </div>
-  <div class="form-actions"><button class="filled">Save</button></div>
-</form>
-{% endif %}
+</details>
 
 <div class="section-head">
   <h2 class="section-title">Files</h2>

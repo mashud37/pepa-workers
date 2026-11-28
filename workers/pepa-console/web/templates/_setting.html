@@ -1,9 +1,71 @@
-<label class="field"><span>{{ field.label }}</span>
-  {% if field.choices %}
+{% set chosen = field.value or field.default %}
+{% if field.kind == "order" %}
+<fieldset class="field order-field">
+  <legend>{{ field.label }}</legend>
+  <ol class="order-list">
+    {% for value, label in field.choices.items() %}
+    <li class="order-row">
+      <input type="hidden" name="{{ field.variable }}_order" value="{{ value }}">
+      <label class="check"><input type="checkbox" name="{{ field.variable }}" value="{{ value }}"{% if value in (field.value or []) %} checked{% endif %}><span class="grow">{{ label }}{% if field.details %}<small class="hint">{{ field.details[value] }}</small>{% endif %}</span></label>
+      <button type="button" class="icon small" data-move="-1" aria-label="Move {{ label }} up">↑</button>
+      <button type="button" class="icon small" data-move="1" aria-label="Move {{ label }} down">↓</button>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if field.hint %}<small class="hint">{{ field.hint }}</small>{% endif %}
+</fieldset>
+{% elif field.kind == "checks" %}
+<fieldset class="field checks-field"{% if field.required %} data-need-one="{{ field.label }}"{% endif %}>
+  <legend>{{ field.label }}</legend>
+  <div class="check-row">
+    {% for value, label in field.choices.items() %}
+    <label class="choice-chip"><input type="checkbox" name="{{ field.variable }}" value="{{ value }}"{% if value in (field.value or []) %} checked{% endif %}>{{ label }}</label>
+    {% endfor %}
+  </div>
+  {% if field.hint %}<small class="hint">{{ field.hint }}</small>{% endif %}
+</fieldset>
+{% elif field.kind == "radio" %}
+<fieldset class="field radio-field">
+  <legend>{{ field.label }}</legend>
+  <div class="check-row">
+    {% for value, label in field.choices.items() %}
+    <label class="choice-chip"><input type="radio" name="{{ field.variable }}" value="{{ value }}"{% if value == chosen %} checked{% endif %}>{{ label }}</label>
+    {% endfor %}
+  </div>
+  {% if field.hint %}<small class="hint">{{ field.hint }}</small>{% endif %}
+</fieldset>
+{% else %}
+<label class="field{% if field.kind in ['password', 'text', 'textarea'] %} wide{% endif %}"><span>{{ field.label }}</span>
+  {% if field.groups is defined and not field.groups %}
+  <select name="{{ field.variable }}" disabled><option>No model offered yet</option></select>
+  {% elif field.groups %}
   <select name="{{ field.variable }}">
-    {% for value, label in field.choices.items() %}<option value="{{ value }}"{% if value == (field.value or field.default) %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    {% for group in field.groups %}
+    <optgroup label="{{ group.label }}">
+      {% for option in group.options %}<option value="{{ option.value }}"{% if option.detail %} data-detail="{{ option.detail }}"{% endif %}{% if option.value == chosen %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+    </optgroup>
+    {% endfor %}
   </select>
+  {% elif field.choices %}
+  <select name="{{ field.variable }}">
+    {% for value, label in field.choices.items() %}<option value="{{ value }}"{% if value == chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% elif field.kind == "password" %}
+  <input type="password" name="{{ field.variable }}" autocomplete="new-password">
+  {% elif field.kind == "text" %}
+  <input type="text" name="{{ field.variable }}" value="{{ field.value }}">
+  {% elif field.kind == "textarea" %}
+  <textarea name="{{ field.variable }}" rows="{{ field.rows or 4 }}"{% if field.required %} required{% endif %}>{{ field.value }}</textarea>
   {% else %}
-  <input type="number" name="{{ field.variable }}" min="{{ field.low }}" max="{{ field.high }}" value="{{ field.value }}" placeholder="Usual: {{ field.default }}">
+  <input type="number" name="{{ field.variable }}" min="{{ field.low }}" max="{{ field.high }}" value="{{ field.value or field.default }}" inputmode="numeric">
   {% endif %}
+  {% if field.choices and field.default in field.choices %}
+  {% set usual = '"' ~ field.choices[field.default] ~ '"' %}
+  {% elif field.low is defined and field.default %}
+  {% set usual = "{:,}".format(field.default | int) %}
+  {% else %}
+  {% set usual = field.default %}
+  {% endif %}
+  {% if usual and field.kind not in ['password', 'text', 'textarea'] %}<small class="hint">Usual: {{ usual }}{% if field.unit %} {{ field.unit }}{% endif %}{% if field.hint %}. {{ field.hint }}{% endif %}</small>{% elif field.hint %}<small class="hint">{{ field.hint }}</small>{% endif %}
 </label>
+{% endif %}

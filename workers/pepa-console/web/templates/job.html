@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
-{% block title %}{{ job.app }} {{ job.command }} · pepa{% endblock %}
+{% block title %}{{ job.title if job.title is defined else job.app ~ " " ~ job.command }} · pepa{% endblock %}
 {% block content %}
 <div class="page-head">
   <div class="heading-row">
     <a class="button icon" href="{{ url_for('console.jobs_page') }}" aria-label="Back to jobs">{{ icon.back() }}</a>
     <div class="heading">
-      <h1>{{ job.app }} {{ job.command }}</h1>
-      <p class="meta mono">python manage.py {{ job.shown }}</p>
+      <h1>{{ job.title if job.title is defined else job.app ~ " " ~ job.command }}</h1>
+      <details class="advanced"><summary>Command</summary><p class="meta mono">python manage.py {{ job.shown }}</p></details>
     </div>
   </div>
 </div>

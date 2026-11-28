@@ -1,7 +1,11 @@
 {% extends "base.html" %}
-{% block title %}{% if field_map %}{{ field_map.title }} · {% endif %}Map · Explore · pepa{% endblock %}
+{% import "_papers.html" as papers with context %}
+{% import "_run_form.html" as run with context %}
+{% import "_side.html" as side with context %}
+{% import "_icons.html" as icon %}
+{% block title %}{% if field_map %}{{ field_map.title }} · {% endif %}Map · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% include "_page_head.html" %}
 {% include "_shown_run.html" %}
 
 {% if field_map %}
@@ -16,24 +20,56 @@
 <div class="list-head">
   <div>
     <h2 class="section-title">{{ field_map.title }}</h2>
-    <p class="meta">{{ field_map.total_works }} papers in {{ cards | length }} themes · made {{ field_map.generated }}</p>
+    {% set is_default = field_map.file in maps | selectattr("default") | map(attribute="file") | list %}
+    <p class="meta">{{ field_map.total_works }} papers in {{ cards | length }} themes{% if grouping %}, {{ grouping }}{% endif %} · made {{ field_map.generated }}{% if is_default %} · default map{% endif %}</p>
+    <form method="post" action="{{ url_for('explore.map_default') }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="map" value="{{ field_map.file }}">
+      <input type="hidden" name="wanted" value="{% if is_default %}no{% else %}yes{% endif %}">
+      <button class="text">{{ icon.pin() }}{% if is_default %}Remove as default{% else %}Make default{% endif %}</button>
+    </form>
   </div>
   {% if maps | length > 1 %}
   <form method="get" class="filter map-picker">
     <label class="field"><span>Show another map</span>
       <select name="map">
-        {% for each in maps %}<option value="{{ each.file }}" data-detail="{{ each.kind }} · {{ each.themes }} themes"{% if each.file == field_map.file %} selected{% endif %}>{{ each.title }}, {{ each.generated }}</option>{% endfor %}
+        {% for each in maps %}<option value="{{ each.file }}" data-detail="{{ each.kind }} · {{ each.themes }} themes{% if each.default %} · default{% endif %}"{% if each.file == field_map.file %} selected{% endif %}>{{ each.title }}, {{ each.generated }}</option>{% endfor %}
       </select>
     </label>
     <button class="tonal">Show</button>
   </form>
   {% endif %}
 </div>
+{% if drawing %}
+<div class="map-plane">
+  <canvas data-paper-map role="img" aria-label="A drawing of {{ drawing.points | length }} papers as dots, coloured by theme. The themes and their papers are listed below." data-paper-url="{{ url_for('explore.paper_page', back=request.full_path) }}" data-theme-url="{{ url_for('explore.theme_page', map=field_map.file) }}"></canvas>
+  <div class="map-tip" hidden></div>
+  <div class="map-zoom">
+    <button type="button" class="tonal" data-map-move="left" aria-label="Move left">←</button>
+    <button type="button" class="tonal" data-map-move="up" aria-label="Move up">↑</button>
+    <button type="button" class="tonal" data-map-move="down" aria-label="Move down">↓</button>
+    <button type="button" class="tonal" data-map-move="right" aria-label="Move right">→</button>
+    <button type="button" class="tonal" data-map-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="tonal" data-map-zoom="out" aria-label="Zoom out">−</button>
+    <button type="button" class="tonal" data-map-zoom="whole">Whole map</button>
+  </div>
+</div>
+<p class="meta map-note">Each dot is a paper. Papers close in meaning lie close together, each theme is drawn as a region of its own, and a bigger dot lies nearer the middle of its theme. The gaps between regions are widened to tell the themes apart, so read closeness inside a region, not across the gaps. A ring is a paper that fits no single theme. Click a dot to open the paper or a name to open the theme; drag or press the arrow buttons to move; hold Ctrl and scroll, or double-click an empty spot, to zoom. The themes and their papers are also listed below.{% if cards | length > 8 %} The eight largest themes have a colour of their own; the others are grey.{% endif %}</p>
+<script type="application/json" id="map-data">{{ drawing | tojson }}</script>
+{% else %}
+<form class="card start" method="post" action="{{ url_for('explore.map_place') }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="map" value="{{ field_map.file }}">
+  <p class="title">This map has no drawing yet</p>
+  <p class="supporting">A drawing shows every paper as a dot, with papers close in meaning lying close together. No model is called, so it costs nothing.</p>
+  <div class="form-actions"><button class="filled">Draw this map</button></div>
+</form>
+{% endif %}
 <ul class="theme-cards">
   {% for card in cards %}
-  <li class="card theme-card">
+  <li class="card theme-card" data-map-theme="{{ card.id }}">
     <a href="{{ url_for('explore.theme_page', map=field_map.file, theme=card.id) }}">
-      <span class="title">{{ card.name }}</span>
+      <span class="title">{% if drawing %}<span class="map-dot" style="--dot: var(--map-{{ card.colour or 'other' }})" aria-hidden="true"></span>{% endif %}{{ card.name }}</span>
       {% if card.gist %}<span class="supporting">{{ card.gist }}</span>{% endif %}
       <span class="meta">{{ card.papers }} paper{% if card.papers != 1 %}s{% endif %}{% if card.shared %} · {{ card.shared }} shared with other themes{% endif %}</span>
     </a>
@@ -43,17 +79,15 @@
 {% if outliers %}
 <details class="advanced">
   <summary>{{ outliers | length }} paper{% if outliers | length != 1 %}s{% endif %} that fit no single theme</summary>
-  <ul class="side-list">
-    {% for paper in outliers %}
-    <li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>
-    {% endfor %}
-  </ul>
+  {{ papers.paper_list(outliers, back=request.full_path) }}
 </details>
+{% with collect_ticked = False, stems = [] %}{% include "_add_to_list.html" %}{% endwith %}
 {% endif %}
+<div class="map-manage">{{ side.manage("map:" ~ field_map.file, field_map.title, "this map") }}</div>
 {% elif not missing %}
 <div class="empty">
   <h2>No map yet</h2>
-  <p class="supporting">A map sorts the papers into themes and describes each one: what it discusses, its arguments, concepts and methods.</p>
+  <p class="supporting">A map sorts the papers into groups and describes each one: what it discusses, its arguments, concepts and methods. Papers can be grouped by their themes, by who cites whom, or by both.</p>
 </div>
 {% endif %}
 
@@ -61,14 +95,13 @@
 <div class="gate-body"{% if missing %} inert{% endif %}>
 <section class="card start make-map" aria-labelledby="make-map-title">
   <h2 class="title" id="make-map-title">Make a map</h2>
-  <form method="get" action="{{ url_for('explore.map_new') }}" class="filter">
-    <label class="field grow"><span>Papers</span>
-      <select name="list">
-        <option value="" data-detail="Every paper in the review index">Everything</option>
-        {% for each in lists %}<option value="{{ each.name }}" data-detail="{{ each.count }} papers">{{ each.name }}</option>{% endfor %}
-      </select>
-    </label>
-    <button class="tonal">Next</button>
+  <form class="run-form" method="post" action="{{ url_for('explore.map_make') }}"{% if not missing %} data-cost-url="{{ url_for('explore.map_estimate') }}"{% endif %}>
+    <input type="hidden" name="token" value="{{ token }}">
+    <div class="fields">{{ run.fields(map_fields) }}</div>
+    {{ run.uses(uses) }}
+    <div class="fields">{{ run.fields(run_models) }}</div>
+    {{ run.cost_line() }}
+    {{ run.run_button("Make the map") }}
   </form>
 </section>
 </div>

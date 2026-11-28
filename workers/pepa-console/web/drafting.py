@@ -1,44 +1,95 @@
-"""Start and read the Ideas page's outlines, sketches, feedback and gap reports, each with what it was made from.
-The Ideas tab lists them as the next step's inputs.
+"""Start and read outlines and checks of the user's own text, each kept with what it was made from.
+The Outline and Check a text tabs show them.
 """
 import json
 import re
+import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
 from registry import get_command
-from web import documents, estimates, explore, folders, jobs, lists, maps, models, paths
+from web import (
+    connections,
+    documents,
+    estimates,
+    explore,
+    jobs,
+    lists,
+    maps,
+    models,
+    names,
+    paths,
+    reviews,
+)
 
-# Every kind of text the Draft page works on or writes: its name, the worker that writes it, and its files.
+# Every kind of text an outline or check works on or writes: its name, the run that writes it, and its files.
 KINDS = {
-    "text": {"label": "Your text", "app": "", "pattern": "*.md"},
-    "outline": {"label": "Outline", "app": "pepa-plan", "pattern": "outline_*.md"},
-    "draft": {"label": "Sketch", "app": "pepa-draft", "pattern": "manuscript_*.md"},
-    "feedback": {"label": "Feedback", "app": "pepa-plan", "pattern": "feedback_*.md"},
-    "gaps": {"label": "Gap report", "app": "pepa-review", "pattern": "gaps_*.md"},
-    "review": {"label": "Literature notes", "app": "pepa-review", "pattern": "review_*.md"},
+    "text": {"label": "Your text", "app": "", "command": "", "pattern": "*.md"},
+    "outline": {"label": "Outline", "app": "pepa-plan", "command": "outline", "pattern": "outline_*.md"},
+    "feedback": {"label": "The argument", "app": "pepa-plan", "command": "review", "pattern": "feedback_*.md"},
+    "gaps": {"label": "The literature", "app": "pepa-review", "command": "gaps", "pattern": "gaps_*.md"},
+    "review": {"label": "Notes", "app": "pepa-review", "command": "review", "pattern": "review_*.md"},
+    "conversation": {"label": "Answer from Ask", "app": "pepa-review", "command": "ask", "pattern": "ask_*.json"},
 }
-# The four actions, each a tab: the command that runs it, and the kinds of text its main input can be.
-ACTIONS = {
-    "outline": {"title": "Outline", "app": "pepa-plan", "command": "outline", "reads": ["text", "draft"], "slot": "Your idea"},
-    "draft": {"title": "Sketch", "app": "pepa-draft", "command": "draft", "reads": ["outline"], "slot": "Outline"},
-    "feedback": {"title": "Feedback", "app": "pepa-plan", "command": "review", "reads": ["text", "outline", "draft"], "slot": "Text"},
-    "gaps": {"title": "Check for gaps", "app": "pepa-review", "command": "gaps", "reads": ["text", "draft", "outline"], "slot": "Text"},
+IDEA_KINDS = [
+    "text",
+]
+CHECK_KINDS = [
+    "text",
+    "outline",
+]
+READ_KINDS = [
+    "text",
+    "outline",
+    "feedback",
+    "gaps",
+]
+NOTES_GROUPS = {
+    "review": "Notes",
+    "conversation": "Answers from Ask",
 }
-# What each kind of text can go on to, as the actions offered beside it.
-NEXT_ACTIONS = {
-    "text": ["outline", "feedback", "gaps"],
-    "outline": ["draft", "feedback"],
-    "draft": ["feedback", "gaps"],
-    "review": ["outline", "draft"],
+# The two parts of Check a text: the run each starts, the prefix of its model fields, the model slot it uses, and its words.
+CHECKS = {
+    "argument": {
+        "kind": "feedback",
+        "app": "pepa-plan",
+        "command": "review",
+        "prefix": "argument|",
+        "slots": ["quality_model"],
+        "label": "Check a text: argument",
+        "heading": "The argument",
+        "words": "The argument, how it is built",
+    },
+    "literature": {
+        "kind": "gaps",
+        "app": "pepa-review",
+        "command": "gaps",
+        "prefix": "literature|",
+        "slots": ["model"],
+        "label": "Check a text: literature",
+        "heading": "The literature",
+        "words": "The literature it misses, papers in your library it does not yet engage",
+    },
+}
+READ_PARTS = {
+    "brief": "Brief",
+    "rundown": "Paragraph rundown",
+    "quotes": "Quotes",
+    "text": "Full text",
+}
+NUMBERS = {
+    "per_section": {"label": "Papers per section", "default": 8, "low": 1, "high": 50, "unit": "papers"},
 }
 MADE_FROM_FILE = Path("pepa-console") / "made_from.json"
-THEMES_FOLDER = Path("pepa-console") / "themes"
-SKELETONS_FILE = Path("pepa-plan") / "data" / "skeletons.json"
-BLUEPRINTS_FILE = Path("pepa-plan") / "data" / "blueprints.json"
-# An outline line's move tag, "[GAP]:" or "[GAP] -", which pepa-draft reads and a reader sees in plain words.
+NOTES_FOLDER = Path("pepa-console") / "notes"
+TEXT_SUFFIXES = [
+    ".md",
+    ".txt",
+    ".docx",
+]
+# An outline line's move tag, "[GAP]:" or "[GAP] -", which a reader sees in plain words.
 MOVE_TAG = re.compile(r"\[([A-Z_]+)\]\s*[:\-]?")
-# pepa-plan's move labels in plain words.
 MOVE_NAMES = {
     "HOOK_PROBLEM": "Opening problem",
     "BACKGROUND": "Background",
@@ -58,8 +109,23 @@ MOVE_NAMES = {
     "CONCLUSION": "Conclusion",
     "OTHER": "Other",
 }
-TIME_FORMAT = "%d %b %Y, %H:%M"
 NAME_TIME = "%Y%m%d_%H%M%S"
+# The kind each of these keys has among the things a user can rename, which keeps its name.
+KEPT_KEYS = {
+    "outline": "outline",
+    "check": "check",
+    "review": "notes",
+    "conversation": "chat",
+}
+# The kinds a chain of outputs starts from, which an output is named after.
+ORIGIN_KINDS = [
+    "text",
+    "review",
+    "conversation",
+]
+# How far back a name looks along a chain of outputs, each made from the one before.
+MOST_HOPS = 10
+TEXT_NOT_KEPT = "That text could not be kept. Choose a .md, .txt or .docx file."
 # Where a gap report starts the papers it names; the page shows them beside the report instead.
 RANKED_HEADING = "## Raw ranked candidates"
 
@@ -74,7 +140,7 @@ def folder_of(kind):
 
 
 def source_path(key):
-    """The file a source key like "outline:outline_20261012_101500.md" names, or None when there is no such file."""
+    """The file a key like "outline:outline_20261012_101500.md" names, or None when there is no such file."""
     kind, _, name = key.partition(":")
     if kind not in KINDS or not name:
         return None
@@ -85,47 +151,70 @@ def source_path(key):
 
 
 def load_made_from():
-    """What every output was made from, by file name: {"kind", "inputs", "papers"}."""
+    """What every output was made from, by file name: {"kind", "inputs", "papers"}, and a check's "parts"."""
     path = paths.project_folder() / MADE_FROM_FILE
     if not path.is_file():
         return {}
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def record_made_from(name, kind, inputs, papers):
-    """Remember what the output `name` is made from: its input source keys and the papers it was checked against."""
-    records = load_made_from()
-    records[name] = {"kind": kind, "inputs": inputs, "papers": papers}
-    paths.write_json(paths.project_folder() / MADE_FROM_FILE, records)
+def record_made_from(name, record):
+    """Remember what the output `name` is made from."""
+    with paths.WRITE_LOCK:
+        records = load_made_from()
+        records[name] = record
+        paths.write_json(paths.project_folder() / MADE_FROM_FILE, records)
+
+
+def stamp_words(name):
+    """The time in a name such as "outline_20261012_101500.md", in words, or "" when it holds none."""
+    stamp = "_".join(Path(name).stem.split("_")[-2:])
+    try:
+        return datetime.strptime(stamp, NAME_TIME).strftime(documents.TIME_FORMAT)
+    except ValueError:
+        return ""
 
 
 def title_of(key):
-    """A short name for a source: a text's file name, or an output's kind and what it was made from."""
+    """A short name for a text: the name the user gave it, else a text's file name, notes' topic, an Ask question,
+    or an output named after what it was made from."""
+    given = names.load_names().get(KEPT_KEYS.get(key.partition(":")[0], "") + ":" + key.partition(":")[2])
+    if given:
+        return given
     kind, _, name = key.partition(":")
     if kind == "text":
         return Path(name).stem
     if kind == "review":
-        return "Notes on " + name.removeprefix("review_").rsplit("_", 2)[0]
+        return names.name_of("notes:" + name, "Notes on " + reviews.points_name(Path(name)))
+    if kind == "conversation":
+        path = source_path(key)
+        if path is None:
+            return name
+        return json.loads(path.read_text(encoding="utf-8"))["title"]
+    label = "Check" if kind == "check" else KINDS[kind]["label"]
     record = load_made_from().get(name)
     if record and record["inputs"]:
-        return f"{KINDS[kind]['label']} from {origin_title(record['inputs'][0])}"
-    stamp = "_".join(Path(name).stem.split("_")[-2:])
-    try:
-        when = datetime.strptime(stamp, NAME_TIME).strftime(TIME_FORMAT)
-    except ValueError:
-        return f"{KINDS[kind]['label']} {name}"
-    return f"{KINDS[kind]['label']} of {when}"
+        origin = origin_key(record["inputs"][0])
+        return f"{label} of {title_of(origin)}"
+    when = stamp_words(name)
+    if when:
+        return f"{label} of {when}"
+    return f"{label} {name}"
 
 
-def origin_title(key):
-    """The name of the text a chain of outputs started from, so a draft of an outline of an idea is named after the idea."""
+def origin_key(key):
+    """The text, notes or Ask answer a chain of outputs started from, so a changed outline of an idea is named after the idea.
+
+    Where the chain breaks off, the last output reached stands for its start.
+    """
     records = load_made_from()
-    while True:
+    for hop in range(MOST_HOPS):
         kind, _, name = key.partition(":")
         record = records.get(name)
-        if kind in ["text", "review"] or not record or not record["inputs"]:
-            return title_of(key)
+        if kind in ORIGIN_KINDS or not record or not record["inputs"]:
+            return key
         key = record["inputs"][0]
+    return key
 
 
 def choices(kinds):
@@ -140,265 +229,456 @@ def choices(kinds):
     found.sort(key=lambda each: each["stamp"], reverse=True)
     for each in found:
         each["label"] = title_of(each["key"])
-        each["when"] = datetime.fromtimestamp(each["stamp"]).strftime(TIME_FORMAT)
+        each["when"] = datetime.fromtimestamp(each["stamp"]).strftime(documents.TIME_FORMAT)
     return found
 
 
-def all_outputs(kind):
-    """Every output of one action, newest first, with what it was made from."""
-    outputs = []
-    for each in choices([kind]):
-        name = each["key"].partition(":")[2]
-        record = load_made_from().get(name, {"inputs": []})
-        outputs.append({
-            "file": name,
-            "when": each["when"],
-            "made_from": [title_of(key) for key in record["inputs"]],
-        })
-    return outputs
-
-
-def keep_input(upload, pasted, chosen):
-    """The source key of a step's main input: a new text kept from a file or paste, else the one chosen.
+def keep_input(upload, pasted, chosen, kinds):
+    """The key of a run's main text: a new text kept from a file or paste, else the one picked from `kinds`.
 
     Raises:
-        ValueError: no text given or chosen, or a file of a kind that holds no plain text.
+        ValueError: no text given or picked, or a file of a kind that holds no plain text.
     """
     if (upload is not None and upload.filename) or pasted.strip():
-        return "text:" + explore.save_text(upload, pasted)
-    if source_path(chosen) is None:
+        name = explore.save_text(upload, pasted)
+        if name.endswith(".txt"):
+            kept = explore.texts_folder() / name
+            name = explore.free_name(kept.stem, ".md")
+            kept.replace(explore.texts_folder() / name)
+        return "text:" + name
+    if chosen.partition(":")[0] not in kinds or source_path(chosen) is None:
         raise ValueError("Paste a text, choose a file, or pick one you have.")
     return chosen
 
 
-# ---- Papers to check against ----
-
-def paper_choices():
-    """The papers a gap check can use besides everything: each list, and each theme of the newest map."""
-    found = []
-    for each in lists.all_lists():
-        found.append({"value": f"list:{each['name']}", "label": each["name"], "detail": f"A list, {each['count']} papers"})
-    newest = maps.newest_corpus_map()
-    if newest:
-        for thread in maps.load_map(newest)["threads"]:
-            found.append({"value": f"theme:{thread['id']}", "label": thread["name"], "detail": f"A theme, {len(thread['bases'])} papers"})
-    return found
+def new_name(kind):
+    """A file name for a new output of this kind, from the time it starts."""
+    return KINDS[kind]["pattern"].removesuffix("*.md") + datetime.now().strftime(NAME_TIME) + ".md"
 
 
-def papers_file(papers):
-    """The list file a gap check reads for `papers` ("list:name" or "theme:id"), or None for everything.
+# ---- Notes, templates and numbers ----
 
-    A theme's papers are written to a list file of their own first.
+def notes_groups():
+    """The notes a run can lean on, as kept notes and answers from Ask, each newest first."""
+    groups = []
+    for kind, label in NOTES_GROUPS.items():
+        found = choices([kind])
+        if found:
+            groups.append({"label": label, "options": found})
+    return groups
+
+
+def conversation_notes(path):
+    """Write an Ask conversation as a notes file, each question a heading over its answer, with its papers beside it."""
+    conversation = json.loads(path.read_text(encoding="utf-8"))
+    lines = [f"# {conversation['title']}", ""]
+    for turn in conversation["turns"]:
+        question = " ".join(turn["question"].split())
+        lines.append(f"## {question}")
+        lines.append("")
+        lines.append(turn["answer"].strip())
+        lines.append("")
+    notes = paths.project_folder() / NOTES_FOLDER / f"{path.stem}.md"
+    notes.parent.mkdir(parents=True, exist_ok=True)
+    notes.write_text("\n".join(lines), encoding="utf-8")
+    paths.write_json(notes.with_suffix(".json"), {"works": conversation["works"]})
+    return notes
+
+
+def notes_file(key):
+    """The notes file a run leans on for a notes key, or None for none; an answer from Ask is written out as notes first.
 
     Raises:
-        ValueError: a list name that is not allowed, or a theme the newest map does not have.
+        ValueError: a key that names no kept notes.
     """
-    kind, _, name = papers.partition(":")
-    if kind == "list":
-        return lists.list_path(name)
-    if kind != "theme":
+    if not key:
         return None
-    newest = maps.newest_corpus_map()
-    threads = []
-    if newest:
-        threads = maps.load_map(newest)["threads"]
-    for thread in threads:
-        if str(thread["id"]) == name:
-            path = paths.project_folder() / THEMES_FOLDER / f"{Path(newest).stem}_{name}.txt"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("".join(f"{base}\n" for base in thread["bases"]), encoding="utf-8")
-            return path
-    raise ValueError("That theme is no longer on the newest map.")
+    path = source_path(key)
+    if key.partition(":")[0] not in NOTES_GROUPS or path is None:
+        raise ValueError("Those notes are no longer there. Pick others.")
+    if key.startswith("review:"):
+        return path
+    return conversation_notes(path)
 
 
-def papers_label(papers):
-    """What a gap check was checked against, in words."""
-    for each in paper_choices():
-        if each["value"] == papers:
-            return each["label"]
-    return "Everything"
+def notes_used(key):
+    """The notes an output was made with, as a key, or "" when it used none."""
+    record = load_made_from().get(key.partition(":")[2], {"inputs": []})
+    for input_key in record["inputs"]:
+        if input_key.partition(":")[0] in NOTES_GROUPS:
+            return input_key
+    return ""
 
 
-# ---- Learned structures ----
-
-def skeletons():
-    """The paper structures pepa-plan has learned from the library, as {"id", "name", "kind"}, or [] before it has."""
-    path = paths.project_folder() / SKELETONS_FILE
-    if not path.is_file():
-        return []
-    library = json.loads(path.read_text(encoding="utf-8"))
-    found = []
-    for skeleton in library.get("skeletons", []):
-        found.append({"id": skeleton["id"], "name": skeleton.get("name", skeleton["id"]), "kind": skeleton.get("paper_type", "")})
-    return found
-
-
-def move_name(move):
-    """A move's name in plain words, such as "Findings" for ANALYSIS_FINDING."""
-    if move in MOVE_NAMES:
-        return MOVE_NAMES[move]
-    return move.replace("_", " ").capitalize()
-
-
-def structure_sections(blueprints):
-    """How each major part of one structure usually runs, from its blueprints: {"name", "reads_like", "steps"}."""
-    sections = []
-    for move, blueprint in blueprints.items():
-        steps = []
-        for step in blueprint.get("progression", []):
-            steps.append({"name": move_name(step.get("sub_move", "")), "intent": step.get("intent", "")})
-        sections.append({"name": move_name(move), "reads_like": blueprint.get("reads_like", ""), "steps": steps})
-    return sections
-
-
-def structure_library():
-    """Every learned structure in full for the Structures page: its moves and their shares, how its main parts run, and papers that follow it.
-
-    Returns:
-        dict with "papers", the count learned from, "when", and "structures", [] before any are learned.
-    """
-    path = paths.project_folder() / SKELETONS_FILE
-    if not path.is_file():
-        return {"papers": 0, "when": "", "structures": []}
-    library = json.loads(path.read_text(encoding="utf-8"))
-    blueprints = {}
-    blueprints_path = paths.project_folder() / BLUEPRINTS_FILE
-    if blueprints_path.is_file():
-        blueprints = json.loads(blueprints_path.read_text(encoding="utf-8")).get("blueprints", {})
-    when = ""
-    if library.get("generated"):
-        when = datetime.fromisoformat(library["generated"]).strftime(TIME_FORMAT)
-    structures = []
-    for skeleton in library.get("skeletons", []):
-        stages = []
-        for stage in skeleton.get("stages", []):
-            share = round(100 * float(stage.get("typical_share", 0) or 0))
-            stages.append({"name": move_name(stage.get("move", "")), "share": share, "intent": stage.get("intent", "")})
-        structures.append({
-            "id": skeleton["id"],
-            "name": skeleton.get("name", skeleton["id"]),
-            "kind": skeleton.get("paper_type", ""),
-            "description": skeleton.get("description", ""),
-            "stages": stages,
-            "sections": structure_sections(blueprints.get(skeleton["id"], {})),
-            "examples": maps.named_papers(skeleton.get("example_bases", [])),
-        })
-    return {"papers": library.get("n_papers", 0), "when": when, "structures": structures}
-
-
-def patterns_estimate(environment=None):
-    """What learning the field's structures would cost, worded, or {"no_reply": why} when pepa-plan could not say."""
-    reply = jobs.json_reply("pepa-plan", "abstract", ["--estimate"], environment)
+def templates():
+    """The outline templates pepa-plan offers, as {"name", "file", "description"}, or [] when it could not say."""
+    reply = jobs.json_reply("pepa-plan", "template", ["--json"])
     if "no_reply" in reply:
-        return reply
-    mode = reply["auto"]
-    labelling = reply["cost"][mode]
-    if labelling is None or reply["blueprints"] is None:
-        return {"papers": reply["papers"], "dollars": None, "words": f"{reply['papers']:,} papers to read; the price of this model is not known here."}
-    dollars = labelling + reply["blueprints"]
-    if reply["papers"] == 0:
-        return {"papers": 0, "dollars": dollars, "words": "Every paper has been read for its structure already."}
-    words = f"{reply['papers']:,} papers to read: {estimates.dollars_words(dollars).replace('about', 'at most')} at list price."
-    return {"papers": reply["papers"], "dollars": dollars, "words": words}
+        return []
+    return reply
 
 
-def start_patterns(dollars, environment=None):
-    """Start pepa-plan learning the field's structures, spending no more than `dollars`, and return the job's id."""
-    values = {"--with-blueprints": "on"}
-    if dollars is not None:
-        values["--approve-cost"] = f"{dollars + 0.01:.2f}"
-    return jobs.start_job("pepa-plan", "abstract", values, environment)
-
-
-# ---- Running an action ----
-
-def missing_for(action):
-    """What an action still lacks before it can run: "index", "embedding", "model", "key", or ""."""
-    app = ACTIONS[action]["app"]
-    if action == "gaps":
-        if not folders.index_built(folders.REVIEW_INDEX):
-            return "index"
-        missing = models.missing_choice(app, "embedding")
-        if missing:
-            return missing
-    return models.missing_choice(app, "generation")
-
-
-def job_values(action, inputs):
-    """The form values an action's job runs with, from its inputs.
-
-    Args:
-        inputs: "source" (a source key), and as the action needs: "literature" or "review" (a review's
-            source key), "structure" (a skeleton id, or "" for none), "papers", "revise" and "feedback".
+def template_file(name):
+    """The file of the template with this name.
 
     Raises:
-        ValueError: a missing or unknown input.
+        ValueError: no template has this name.
     """
-    main = source_path(inputs.get("source", ""))
-    if action == "outline" and inputs.get("revise"):
-        revised = source_path(inputs["revise"])
-        if revised is None or not inputs.get("feedback", "").strip():
-            raise ValueError("Say what to change in the outline.")
-        return {"--revise": str(revised), "--feedback": inputs["feedback"].strip()}
-    if main is None:
-        raise ValueError("Choose what to work on first.")
-    if action == "outline":
-        values = {"--input": str(main)}
-        literature = source_path(inputs.get("literature", ""))
-        if literature is not None:
-            values["--literature"] = str(literature)
-        if inputs.get("structure"):
-            values["--skeleton-id"] = inputs["structure"]
-        else:
-            values["--no-skeleton"] = "on"
-        return values
-    if action == "draft":
-        review = source_path(inputs.get("review", ""))
-        if review is None:
-            raise ValueError("Choose the notes the sketch draws on.")
-        return {"--plan": str(main), "--review": str(review), "--accept-sections": "on"}
-    values = {"--input": str(main)}
-    if action == "gaps":
-        papers = papers_file(inputs.get("papers", ""))
-        if papers is not None:
-            values["--list"] = str(papers)
+    for template in templates():
+        if template["name"] == name:
+            return template["file"]
+    raise ValueError("Pick a template to follow, or let the model choose.")
+
+
+def whole_number(form, name):
+    """A number field of a form as text, its usual value when blank.
+
+    Raises:
+        ValueError: not a whole number, or outside the field's range.
+    """
+    number = NUMBERS[name]
+    raw = form.get(name, "").strip() or str(number["default"])
+    problem = f"{number['label']} takes a whole number from {number['low']} to {number['high']}."
+    if not raw.isdigit():
+        raise ValueError(problem)
+    if int(raw) < number["low"] or int(raw) > number["high"]:
+        raise ValueError(problem)
+    return raw
+
+
+def number_field(name, asked):
+    """The form field of one number, set to what was asked, else its usual value."""
+    number = NUMBERS[name]
+    return {
+        "variable": name,
+        "label": number["label"],
+        "default": number["default"],
+        "value": asked.get(name, ""),
+        "low": number["low"],
+        "high": number["high"],
+        "unit": number["unit"],
+    }
+
+
+def structure_field(asked):
+    """The Outline form's choice of structure: the model's own, or a template."""
+    return {
+        "variable": "structure",
+        "label": "Structure",
+        "kind": "radio",
+        "default": "model",
+        "value": asked.get("structure", ""),
+        "choices": {"model": "Let the model choose", "template": "Follow a template"},
+        "hint": "Usual: let the model choose.",
+    }
+
+
+def check_fields(asked):
+    """The Check a text form's choices, each set to what was asked, else its usual value."""
+    papers = {"": "The whole library"}
+    for each in lists.all_lists():
+        papers[each["name"]] = f"{each['name']} ({connections.paper_count(each['count'])})"
+    what = {}
+    for check, info in CHECKS.items():
+        what[check] = info["words"]
+    return {
+        "checks": {"variable": "check", "label": "What to check", "kind": "checks", "required": True, "choices": what, "value": asked.getlist("check") or list(CHECKS), "hint": "Usual: both."},
+        "papers": {"variable": "papers", "label": "Papers to compare against", "default": "", "value": asked.get("papers", ""), "choices": papers},
+        "per_section": number_field("per_section", asked),
+        "read": {"variable": "read", "label": "What is read of each paper", "kind": "checks", "required": True, "choices": READ_PARTS, "value": asked.getlist("read") or ["brief"], "hint": "Usual: the brief."},
+    }
+
+
+def asked_for(form, prefix):
+    """The model fields of one worker in a form that holds two, with the worker's prefix taken off their names."""
+    asked = {}
+    for name in form:
+        if name.startswith(prefix):
+            asked[name.removeprefix(prefix)] = form[name]
+    return asked
+
+
+def check_model_fields(check, asked):
+    """The model fields of one part of Check a text, named with that part's prefix."""
+    info = CHECKS[check]
+    fields = []
+    for field in models.run_model_fields(info["app"], asked_for(asked, info["prefix"]), only=info["slots"]):
+        fields.append(dict(field, variable=info["prefix"] + field["variable"]))
+    return fields
+
+
+# ---- What each run is given ----
+
+def outline_values(idea_path, form):
+    """The flags an outline runs with besides its output: the idea, the notes it leans on, and its structure.
+
+    Raises:
+        ValueError: notes or a template that are not there.
+    """
+    values = {"--input": str(idea_path)}
+    notes = notes_file(form.get("literature", ""))
+    if notes is not None:
+        values["--literature"] = str(notes)
+    if form.get("structure") == "template":
+        values["--template"] = template_file(form.get("template", ""))
+    else:
+        values["--no-skeleton"] = "on"
     return values
 
 
-def action_estimate(action, inputs, environment=None):
-    """What an action will cost, as the worker's estimate plus "words", or None when the worker could not say."""
-    values = job_values(action, inputs)
-    command = get_command(ACTIONS[action]["app"], ACTIONS[action]["command"])
-    return estimates.estimate(ACTIONS[action]["app"], ACTIONS[action]["command"], jobs.form_flags(command, values), environment)
+def outline_path(form):
+    """The outline a change starts from, named in the form.
+
+    Raises:
+        ValueError: the outline is not there.
+    """
+    key = form.get("outline", "")
+    path = source_path(key)
+    if not key.startswith("outline:") or path is None:
+        raise ValueError("That outline is no longer there.")
+    return path
 
 
-def input_keys(action, inputs):
-    """The source keys an action's output is made from, main input first."""
-    keys = []
-    for name in ["revise", "source", "literature", "review"]:
-        if source_path(inputs.get(name, "")) is not None:
-            keys.append(inputs[name])
-    return keys
+def revise_values(form):
+    """The flags a change to an outline runs with besides its output.
+
+    Raises:
+        ValueError: the outline is not there, or nothing is said to change.
+    """
+    path = outline_path(form)
+    feedback = form.get("feedback", "").strip()
+    if not feedback:
+        raise ValueError("Say what to change in the outline.")
+    return {"--revise": str(path), "--feedback": feedback}
 
 
-def start_action(action, inputs, environment=None):
-    """Start an action as a job writing a new file, remember what it is made from, and return the file's name."""
-    values = job_values(action, inputs)
-    prefix = KINDS[action]["pattern"].removesuffix("*.md")
-    name = f"{prefix}{datetime.now().strftime(NAME_TIME)}.md"
+def ticked_checks(form):
+    """The parts of Check a text the form ticks, in their usual order."""
+    ticked = form.getlist("check")
+    return [check for check in CHECKS if check in ticked]
+
+
+def check_values(check, text_path, form):
+    """The flags one part of Check a text runs with besides its output.
+
+    Raises:
+        ValueError: a list that is not allowed, a number out of range, or no part of a paper ticked.
+    """
+    values = {"--input": str(text_path)}
+    if check != "literature":
+        return values
+    if form.get("papers"):
+        values["--list"] = str(lists.list_path(form["papers"]))
+    values["--per-section"] = whole_number(form, "per_section")
+    parts = []
+    for part in form.getlist("read"):
+        if part in READ_PARTS:
+            parts.append(part)
+    if not parts:
+        raise ValueError("Tick at least one part of each paper to read.")
+    values["--read"] = ",".join(parts)
+    return values
+
+
+# ---- Starting a run ----
+
+def outline_job(form, upload):
+    """The run that outlines an idea, from the Outline form.
+
+    Raises:
+        ValueError: no idea given, or notes or a template that are not there.
+    """
+    source = keep_input(upload, form.get("pasted", ""), form.get("source", ""), IDEA_KINDS)
+    idea_path = source_path(source)
+    if idea_path is None:
+        raise ValueError(TEXT_NOT_KEPT)
+    values = estimates.approved_values(outline_values(idea_path, form), form)
+    name = new_name("outline")
     values["--output"] = name
-    jobs.start_job(ACTIONS[action]["app"], ACTIONS[action]["command"], values, environment)
-    papers = papers_label(inputs.get("papers", "")) if action == "gaps" else ""
-    record_made_from(name, action, input_keys(action, inputs), papers)
-    return name
+    made_from = [source]
+    if form.get("literature"):
+        made_from.append(form["literature"])
+    return {"kind": "outline", "name": name, "key": "outline:" + name, "values": values, "made_from": made_from, "label": "Outline: " + title_of(source)}
 
 
-def running_output(kind, name):
-    """The job still writing this output that its page shows, or None."""
-    job = jobs.shown_job(ACTIONS[kind]["app"], ACTIONS[kind]["command"])
-    if job is None or name not in job["shown"]:
-        return None
-    return job
+def revise_job(form):
+    """The run that writes a changed outline, keeping the notes the first one used.
+
+    Raises:
+        ValueError: the outline is not there, or nothing is said to change.
+    """
+    outline = form.get("outline", "")
+    values = estimates.approved_values(revise_values(form), form)
+    name = new_name("outline")
+    values["--output"] = name
+    made_from = [outline]
+    if notes_used(outline):
+        made_from.append(notes_used(outline))
+    return {"kind": "outline", "name": name, "key": "outline:" + name, "values": values, "made_from": made_from, "label": "Change outline: " + title_of(outline)}
+
+
+def start(job, environment, result_url):
+    """Start one outline run and remember what its output is made from."""
+    kind = KINDS[job["kind"]]
+    jobs.start_job(kind["app"], kind["command"], job["values"], environment, {"label": job["label"], "result_url": result_url})
+    record_made_from(job["name"], {"kind": job["kind"], "inputs": job["made_from"], "papers": ""})
+
+
+def check_plan(form, upload):
+    """The runs Check a text starts, one per ticked part, writing under one check name.
+
+    Raises:
+        ValueError: nothing ticked or given, the literature check not ready, or a choice it cannot take.
+    """
+    ticked = ticked_checks(form)
+    if not ticked:
+        raise ValueError("Tick what to check.")
+    if "literature" in ticked and models.missing_step(True):
+        raise ValueError("The literature check needs the review index, an embedding model and a model first.")
+    source = keep_input(upload, form.get("pasted", ""), form.get("source", ""), CHECK_KINDS)
+    text_path = source_path(source)
+    if text_path is None:
+        raise ValueError(TEXT_NOT_KEPT)
+    stamp = datetime.now().strftime(NAME_TIME)
+    planned = []
+    for check in ticked:
+        values = estimates.approved_values(check_values(check, text_path, form), form)
+        values["--output"] = f"{CHECKS[check]['kind']}_{stamp}.md"
+        planned.append({"check": check, "values": values})
+    return {"name": "check_" + stamp, "source": source, "jobs": planned}
+
+
+def start_check(plan, form, result_url):
+    """Start every run of one check and remember them as one report.
+
+    Raises:
+        ValueError: two models of one run from different providers, or a run that could not start.
+    """
+    environments = {}
+    for job in plan["jobs"]:
+        info = CHECKS[job["check"]]
+        environments[job["check"]] = models.start_environment(info["app"], asked_for(form, info["prefix"]))
+    parts = {}
+    for job in plan["jobs"]:
+        info = CHECKS[job["check"]]
+        jobs.start_job(info["app"], info["command"], job["values"], environments[job["check"]], {"label": info["label"], "result_url": result_url})
+        parts[job["check"]] = job["values"]["--output"]
+    papers = ""
+    if "literature" in parts:
+        papers = form.get("papers") or "The whole library"
+    record_made_from(plan["name"], {"kind": "check", "inputs": [plan["source"]], "papers": papers, "parts": parts})
+
+
+# ---- What a run costs ----
+
+def estimate_input(form, upload, kinds):
+    """The file an estimate reads the main text from: a temporary copy of a paste or upload, else the text picked, else None.
+
+    Raises:
+        ValueError: a file of a kind that holds no plain text.
+    """
+    folder = Path(tempfile.gettempdir())
+    stem = f"pepa-estimate-{time.monotonic_ns()}"
+    text_path = folder / (stem + ".md")
+    if upload is not None and upload.filename:
+        suffix = Path(upload.filename).suffix.lower()
+        if suffix not in TEXT_SUFFIXES:
+            raise ValueError("Choose a .md, .txt or .docx file.")
+        saved = folder / (stem + suffix)
+        upload.save(saved)
+        if suffix != ".docx":
+            return {"path": saved, "temporary": True}
+        text_path.write_text(documents.docx_text(saved), encoding="utf-8")
+        saved.unlink()
+        return {"path": text_path, "temporary": True}
+    if form.get("pasted", "").strip():
+        text_path.write_text(form["pasted"], encoding="utf-8")
+        return {"path": text_path, "temporary": True}
+    chosen = form.get("source", "")
+    if chosen.partition(":")[0] in kinds and source_path(chosen) is not None:
+        return {"path": source_path(chosen), "temporary": False}
+    return {"path": None, "temporary": False}
+
+
+def estimate_reply(app_name, command_name, values, asked):
+    """What one run costs, in words for a form's cost line with its "dollars", warning when the worker could not say.
+
+    Raises:
+        ValueError: two models from different providers, or a value the run cannot take.
+    """
+    environment = models.run_model_environment(app_name, asked)
+    flags = jobs.form_flags(get_command(app_name, command_name), values)
+    reply = estimates.estimate(app_name, command_name, flags, environment)
+    if "no_reply" in reply:
+        return {"words": "The cost could not be worked out. " + reply["no_reply"], "warn": True}
+    return {"words": reply["words"], "warn": False, "dollars": reply["dollars"]}
+
+
+def outline_estimate(form, upload):
+    """What outlining the form's idea costs, as {"words", "warn"} and, once worked out, "dollars"; a pasted or uploaded idea is read from a temporary copy."""
+    given = {"path": None, "temporary": False}
+    try:
+        given = estimate_input(form, upload, IDEA_KINDS)
+        reply = {"words": "Paste your idea, choose a file, or pick one you have, to see what outlining it costs.", "warn": False}
+        if given["path"] is not None:
+            reply = estimate_reply("pepa-plan", "outline", outline_values(given["path"], form), form)
+    except (ValueError, OSError) as error:
+        reply = {"words": str(error), "warn": True}
+    if given["temporary"]:
+        given["path"].unlink(missing_ok=True)
+    return reply
+
+
+def check_estimate(form, upload):
+    """What checking the form's text costs, each ticked part in turn, as {"words", "warn"} and, once worked out, "dollars"."""
+    ticked = ticked_checks(form)
+    if not ticked:
+        return {"words": "Tick what to check to see what it costs.", "warn": False}
+    given = {"path": None, "temporary": False}
+    try:
+        given = estimate_input(form, upload, CHECK_KINDS)
+        reply = {"words": "Paste a text, choose a file, or pick one you have, to see what checking it costs.", "warn": False}
+        if given["path"] is not None:
+            reply = checks_cost(ticked, given["path"], form)
+    except (ValueError, OSError) as error:
+        reply = {"words": str(error), "warn": True}
+    if given["temporary"]:
+        given["path"].unlink(missing_ok=True)
+    return reply
+
+
+def checks_cost(ticked, text_path, form):
+    """What each ticked part of a check costs, one after the other, as {"words", "warn"} and, once worked out, "dollars".
+
+    Raises:
+        ValueError: a choice one of the runs cannot take.
+    """
+    words = []
+    warn = False
+    dollars = 0
+    for check in ticked:
+        info = CHECKS[check]
+        reply = estimate_reply(info["app"], info["command"], check_values(check, text_path, form), asked_for(form, info["prefix"]))
+        words.append(f"{info['heading']}: {reply['words']}")
+        if reply["warn"]:
+            warn = True
+        if reply.get("dollars") is None or dollars is None:
+            dollars = None
+        else:
+            dollars += reply["dollars"]
+    if warn:
+        return {"words": " ".join(words), "warn": warn}
+    return {"words": " ".join(words), "warn": warn, "dollars": dollars}
+
+
+def revise_estimate(form):
+    """What changing the outline costs, as {"words", "warn"} and, once worked out, "dollars"."""
+    if not form.get("feedback", "").strip():
+        return {"words": "Say what to change to see what it costs.", "warn": False}
+    try:
+        return estimate_reply("pepa-plan", "outline", revise_values(form), form)
+    except (ValueError, OSError) as error:
+        return {"words": str(error), "warn": True}
 
 
 # ---- Reading an output ----
@@ -411,46 +691,119 @@ def named_works(path):
     return maps.named_papers(json.loads(works_file.read_text(encoding="utf-8"))["works"])
 
 
+def move_name(move):
+    """A move's name in plain words, such as "Findings" for ANALYSIS_FINDING."""
+    if move in MOVE_NAMES:
+        return MOVE_NAMES[move]
+    return move.replace("_", " ").capitalize()
+
+
 def plain_move(match):
     """One outline tag such as "[ANALYSIS_FINDING]:" as its move in bold plain words."""
     return f"**{move_name(match.group(1))}:**"
 
 
+def check_text(name):
+    """A check report's parts one after the other, each under its heading, or None when there is no such check."""
+    record = load_made_from().get(name)
+    if record is None or record.get("kind") != "check":
+        return None
+    pieces = []
+    for check, file_name in record["parts"].items():
+        text = reading_text(f"{CHECKS[check]['kind']}:{file_name}")
+        if text is not None:
+            pieces.append(f"# {CHECKS[check]['heading']}\n\n{text}")
+    return "\n\n".join(pieces)
+
+
 def reading_text(key):
-    """The text of an output or text as a reader wants it: an outline's move tags in plain words, a gap report without
-    the raw ranking its papers list replaces."""
+    """The text of an output as a reader wants it: an outline's move tags in plain words, a gap report without
+    the raw ranking its papers list replaces. None when there is no such output."""
+    kind = key.partition(":")[0]
+    if kind == "check":
+        return check_text(key.partition(":")[2])
     path = source_path(key)
+    if path is None or kind not in READ_KINDS + ["review"]:
+        return None
     text = path.read_text(encoding="utf-8")
-    if key.startswith("outline:"):
+    if kind == "outline":
         text = MOVE_TAG.sub(plain_move, text)
-    if key.startswith("gaps:") and path.with_suffix(".json").is_file():
+    if kind == "gaps" and path.with_suffix(".json").is_file():
         text = text.partition(RANKED_HEADING)[0]
     return text
 
 
 def output_view(key):
-    """One output or text as HTML, with what it was made from, the papers it names and what can follow, or None."""
+    """One output or text as HTML, with what it was made from and the papers it names, or None."""
     path = source_path(key)
-    if path is None:
-        return None
     kind = key.partition(":")[0]
-    text = reading_text(key)
+    if path is None or kind not in READ_KINDS:
+        return None
     papers = named_works(path)
-    record = load_made_from().get(path.name, {"inputs": [], "papers": ""})
+    record = load_made_from().get(path.name, {"inputs": []})
     made_from = []
+    outline = ""
     for input_key in record["inputs"]:
-        made_from.append({"key": input_key, "kind": KINDS[input_key.partition(":")[0]]["label"], "title": title_of(input_key)})
-        if not papers and input_key.startswith("review:") and source_path(input_key) is not None:
+        input_kind = input_key.partition(":")[0]
+        if input_kind not in KINDS:
+            continue
+        made_from.append({"key": input_key, "kind": KINDS[input_kind]["label"], "title": title_of(input_key)})
+        if input_kind == "outline":
+            outline = input_key
+        if not papers and input_kind in NOTES_GROUPS and source_path(input_key) is not None:
             papers = named_works(source_path(input_key))
     return {
         "key": key,
         "kind": kind,
         "kind_label": KINDS[kind]["label"],
-        "file": path.name,
         "title": title_of(key),
-        "html": documents.render_markdown(text),
+        "html": documents.render_markdown(reading_text(key)),
+        "made_from": made_from,
+        "outline": outline,
+        "papers": papers,
+    }
+
+
+def check_view(name):
+    """One check report: what it checked, and each ticked part as HTML once written, else the run writing it; None when there is no such check."""
+    record = load_made_from().get(name)
+    if record is None or record.get("kind") != "check":
+        return None
+    parts = []
+    for check, file_name in record["parts"].items():
+        kind = CHECKS[check]["kind"]
+        part = {"heading": CHECKS[check]["heading"], "html": "", "papers": [], "run": None}
+        path = source_path(f"{kind}:{file_name}")
+        if path is None:
+            part["run"] = jobs.shown_job_writing(KINDS[kind]["app"], KINDS[kind]["command"], file_name)
+        else:
+            part["html"] = documents.render_markdown(reading_text(f"{kind}:{file_name}"))
+            part["papers"] = named_works(path)
+        parts.append(part)
+    source = record["inputs"][0]
+    made_from = [{"key": source, "kind": KINDS[source.partition(":")[0]]["label"], "title": title_of(source)}]
+    return {
+        "key": "check:" + name,
+        "kind": "check",
+        "kind_label": "Check",
+        "title": title_of("check:" + name),
         "made_from": made_from,
         "checked_against": record["papers"],
-        "papers": papers,
-        "next": [{"action": action, "title": ACTIONS[action]["title"]} for action in NEXT_ACTIONS.get(kind, [])],
+        "parts": parts,
     }
+
+
+# ---- Earlier outputs ----
+
+def earlier_checks():
+    """Every check report, newest first, as {"key", "title", "when", "parts"}."""
+    found = []
+    for name, record in load_made_from().items():
+        if record.get("kind") != "check":
+            continue
+        headings = []
+        for check in record["parts"]:
+            headings.append(CHECKS[check]["heading"])
+        found.append({"key": "check:" + name, "title": title_of("check:" + name), "when": stamp_words(name), "parts": " and ".join(headings)})
+    found.sort(key=lambda each: each["key"], reverse=True)
+    return found

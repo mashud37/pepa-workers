@@ -77,13 +77,13 @@ def write_list(name, stems):
 
 
 def add_to_list(name, stems):
-    """Add papers to a list, made if new, leaving out those already in it, and return how many were added."""
+    """Add papers to a list, made if new, leaving out those already in it, and return the ones added."""
     kept = read_list(name)
-    added = 0
+    added = []
     for stem in stems:
         if stem not in kept:
             kept.append(stem)
-            added += 1
+            added.append(stem)
     write_list(name, kept)
     return added
 

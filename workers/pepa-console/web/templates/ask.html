@@ -1,34 +1,91 @@
 {% extends "base.html" %}
-{% block title %}Ask · Explore · pepa{% endblock %}
+{% block title %}Ask · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% include "_page_head.html" %}
 
-{% include "_missing.html" %}
-<div class="gate-body"{% if missing %} inert{% endif %}>
-<form method="post" action="{{ url_for('explore.ask_start') }}" data-busy="Asking…">
-  <input type="hidden" name="token" value="{{ token }}">
-  <p class="supporting section-note">Ask about the literature: what a debate turns on, who disagrees with whom, which methods a field uses. The answer draws on the closest papers{% if list_name %} in {{ list_name }}{% endif %}, and you can follow up.</p>
-  <label class="field"><span>Question</span><textarea name="question" rows="3" required></textarea></label>
-  <div class="filter">
-    <label class="field grow"><span>Papers</span>
-      <select name="list">
-        <option value="" data-detail="Every paper in the review index">Everything</option>
-        {% for each in lists %}<option value="{{ each.name }}" data-detail="{{ each.count }} papers"{% if each.name == list_name %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+<form class="run-form ask-choice" method="get" action="{{ url_for('explore.ask_page') }}">
+  {% for paper in ask.papers %}<input type="hidden" name="stem" value="{{ paper.stem }}">{% endfor %}
+  <fieldset class="field radio-field">
+    <legend>What you want to do</legend>
+    <div class="choice-cards">
+      {% for value, mode in ask.modes.items() %}
+      <label class="choice-card"><input type="radio" name="mode" value="{{ value }}" data-submit-on-change{% if value == ask.mode %} checked{% endif %}><span class="choice-title">{{ mode.label }}</span><span class="choice-detail">{{ mode.detail }}</span><span class="choice-covers">{{ mode.covers }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  {% if ask.mode == "template" %}
+  <fieldset class="field radio-field">
+    <legend>What comes back</legend>
+    <div class="check-row">
+      {% for value, kind in ask.kinds.items() %}
+      <label class="choice-chip"><input type="radio" name="kind" value="{{ value }}" data-submit-on-change{% if value == ask.kind %} checked{% endif %}>{{ kind.label }}</label>
+      {% endfor %}
+    </div>
+    <small class="hint">{{ ask.kinds[ask.kind].detail }}</small>
+  </fieldset>
+  {% endif %}
+
+  {% if ask.mode == "question" or (ask.mode == "template" and ask.kind == "notes") %}
+  <fieldset class="field radio-field">
+    <legend>Which papers</legend>
+    <div class="check-row">
+      {% for value, words in ask.about_choices.items() %}
+      <label class="choice-chip"><input type="radio" name="about" value="{{ value }}" data-submit-on-change{% if value == ask.about %} checked{% endif %}{% if value == "list" and not ask.lists %} disabled{% endif %}{% if value == "theme" and not ask.maps %} disabled{% endif %}>{{ words }}</label>
+      {% endfor %}
+    </div>
+    {% if not ask.lists %}<small class="hint">No lists yet. Tick papers in the Library or in search results, then press Add to a list.</small>{% endif %}
+    {% if not ask.maps %}<small class="hint">No maps yet. Make one on the Map page to ask about one of its themes.</small>{% endif %}
+  </fieldset>
+  {% if ask.about == "list" %}
+  <label class="field"><span>List</span>
+    <select name="list" data-submit-on-change>
+      <option value="">Choose a list</option>
+      {% for each in ask.lists %}<option value="{{ each.name }}"{% if each.name == ask.list_name %} selected{% endif %}>{{ each.name }} ({{ each.count }})</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% if ask.about == "theme" %}
+  <div class="fields">
+    <label class="field"><span>Map</span>
+      <select name="theme_map" data-submit-on-change>
+        {% for each in ask.maps %}<option value="{{ each.value }}"{% if each.value == ask.theme_map %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Theme</span>
+      <select name="theme" data-submit-on-change>
+        <option value="">Choose a theme</option>
+        {% for each in ask.themes %}<option value="{{ each.value }}"{% if each.value == ask.theme %} selected{% endif %}>{{ each.name }} ({{ each.count }} papers)</option>{% endfor %}
       </select>
     </label>
   </div>
-  <div class="run-models">{% for field in run_models %}{% include "_setting.html" %}{% endfor %}</div>
-  {% if estimate %}<p class="meta" data-cost>{% if estimate.no_reply %}{{ estimate.no_reply }}{% else %}Each question: {{ estimate.words }}{% endif %}</p>{% endif %}
-  <div class="form-actions"><button class="filled"{% if estimate and estimate.no_reply %} disabled{% endif %}>Ask</button></div>
+  {% endif %}
+  {% endif %}
+  <noscript><button class="tonal">Show</button></noscript>
 </form>
-</div>
 
+{% if ask.mode == "template" and ask.kind == "outline" %}
+{% include "_outline_form.html" %}
+{% elif ask.mode == "template" and ask.kind == "check" %}
+{% include "_check_form.html" %}
+{% else %}
+{% include "_ask_form.html" %}
+{% endif %}
 
-{% if conversations %}
-<h2 class="section-title">Earlier questions</h2>
+{% if ask.mode != "template" and conversations %}
+<h2 class="section-title">Earlier chats and questions</h2>
 <ul class="list file-list">
   {% for each in conversations %}
-  <li class="row-item"><a class="row-link" href="{{ url_for('explore.conversation_page', file=each.file) }}"><span class="file-name">{{ each.title }}</span><span class="meta">{{ each.when }}{% if each.questions > 1 %} · {{ each.questions }} questions{% endif %}{% if each.list %} · {{ each.list }}{% endif %}</span></a></li>
+  <li class="row-item"><a class="row-link" href="{{ url_for('explore.conversation_page', file=each.file) }}"><span class="file-name">{{ each.title }}</span><span class="meta">{{ each.when }}{% if each.questions > 1 %} · {{ each.questions }} questions{% endif %}</span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if ask.mode == "template" and ask.kind == "notes" and reviews %}
+<h2 class="section-title">Earlier notes</h2>
+<ul class="list file-list">
+  {% for each in reviews %}
+  <li class="row-item"><a class="row-link" href="{{ url_for('explore.review_page', file=each.file) }}"><span class="file-name">{{ each.outline }}</span><span class="meta">{{ each.when }}</span></a></li>
   {% endfor %}
 </ul>
 {% endif %}

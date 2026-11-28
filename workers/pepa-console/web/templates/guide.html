@@ -4,8 +4,9 @@
 <div class="guide-layout" data-swap="guide">
   <nav class="guide-nav" aria-label="Guide pages">
     <ul>
-      {% for name in guides %}
-      <li><a data-swap-link href="{{ url_for('console.guide_page', name=name) }}"{% if name == page.name %} aria-current="page"{% endif %}>{% if name == "index" %}Getting started{% else %}{{ name }}{% endif %}</a></li>
+      {% for entry in guides %}
+      {% set name = entry if entry is string else entry.name %}
+      <li><a data-swap-link href="{{ url_for('console.guide_page', name=name) }}"{% if name == page.name %} aria-current="page"{% endif %}>{% if entry is not string %}{{ entry.title }}{% elif name == "index" %}Getting started{% else %}{{ name }}{% endif %}</a></li>
       {% endfor %}
     </ul>
   </nav>

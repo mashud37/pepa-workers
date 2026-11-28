@@ -1,12 +1,11 @@
 {% extends "base.html" %}
-{% import "_icons.html" as icon %}
-{% import "_references.html" as references with context %}
-{% block title %}{% if review %}{{ review.outline }} · {% endif %}Notes · Explore · pepa{% endblock %}
+{% import "_side.html" as side with context %}
+{% block title %}{% if review %}{{ review.outline }} · {% endif %}Ask · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% include "_page_head.html" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
-    <li><a href="{{ url_for('explore.reviews_page') }}">Notes</a></li>
+    <li><a href="{{ url_for('explore.ask_page', mode='template', kind='notes') }}">Ask</a></li>
     <li aria-current="page">{% if review %}{{ review.outline }}{% else %}New notes{% endif %}</li>
   </ol>
 </nav>
@@ -14,45 +13,16 @@
 <div class="paper-layout">
   <div class="paper-main">
     {% include "_shown_run.html" %}
-    {% if review %}
-    <article class="card document prose" id="reading" data-copy-parts>{{ review.html | safe }}</article>
-    {% endif %}
+    {% if review %}<article class="card document prose" id="reading" data-copy-parts>{{ review.html | safe }}</article>{% endif %}
   </div>
   {% if review %}
-  <aside class="paper-side" aria-label="Papers drawn on">
-    <section class="card side-card">
-      <div class="side-actions">
-        <button type="button" class="text" data-copy-all="reading">{{ icon.copy_in() }}Copy all</button>
-        <a class="button text" href="{{ url_for('draft.word_download', key='review:' ~ review.file) }}">{{ icon.download() }}Download as Word</a>
-        <a class="button text" href="{{ url_for('console.app_file', name='pepa-review', slot='results', relative=review.file) }}" target="_blank" rel="noopener">{{ icon.open_new() }}Open on its own<span class="visually-hidden"> (new tab)</span></a>
-      </div>
-    </section>
-    <section class="card side-card">
-      <h2 class="title">Take it further</h2>
-      <div class="side-actions">
-        <a class="button tonal" href="{{ url_for('draft.action_page', action='outline', literature='review:' ~ review.file) }}">Outline an idea</a>
-        <a class="button tonal" href="{{ url_for('draft.action_page', action='draft', review='review:' ~ review.file) }}">Sketch in prose</a>
-      </div>
-    </section>
-    {% if review.papers %}
-    {% set stems = review.papers | map(attribute="stem") | list %}
-    <section class="card side-card">
-      <h2 class="title">Drawn on</h2>
-      <div class="side-actions">
-        <button type="button" class="text" data-open="add-to-list">{{ icon.plus() }}Add to a list</button>
-        {{ references.export_button(review.outline, stems) }}
-      </div>
-      <ul class="side-list">
-        {% for paper in review.papers %}
-        <li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>
-        {% endfor %}
-      </ul>
-    </section>
-    {% endif %}
+  <aside class="paper-side" aria-label="About these notes">
+    {{ side.actions(copy="reading", word_key="review:" ~ review.file, open_url=url_for('console.app_file', name='pepa-review', slot='results', relative=review.file)) }}
+    {{ side.next_step("Next", "Turn these notes into the outline of an argument, paragraph by paragraph. The notes are filled in for you.", url_for('draft.outline_page', literature='review:' ~ review.file), "Outline an argument from these notes") }}
+    {{ side.drawn_on(review.papers, review.outline) }}
+    {{ side.manage("notes:" ~ review.file, review.outline, "these notes") }}
   </aside>
-  {% if review.papers %}
-  {% with collect_ticked = False, stems = review.papers | map(attribute="stem") | list %}{% include "_add_to_list.html" %}{% endwith %}
-  {% endif %}
+  {% if review.papers %}{% with collect_ticked = False, stems = review.papers | map(attribute="stem") | list %}{% include "_add_to_list.html" %}{% endwith %}{% endif %}
   {% endif %}
 </div>
 {% endblock %}

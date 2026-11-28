@@ -1,56 +1,75 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
 {% block title %}Models · Settings · pepa{% endblock %}
+{% macro key_words(source) %}{% if source == "environment" %}Taken from this computer's environment, which every worker uses first{% elif source %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}{% endmacro %}
 {% block content %}
 {% include "_settings_tabs.html" %}
-<div class="page-head">
-  <div class="heading">
-    <p class="supporting">The model that writes summaries, notes, outlines and sketches, and its key. Preparing PDFs and searching need none.</p>
-  </div>
-</div>
+<p class="supporting section-note">The keys, and the models every run form offers. Tick the models you want to choose from; each form then lists them and remembers the one it used last. Preparing PDFs and searching by words need no model.</p>
 
-<form method="post" action="{{ url_for('console.models_save') }}" autocomplete="off">
+<form method="post" action="{{ url_for('console.models_save') }}" autocomplete="off" id="models-form">
   <input type="hidden" name="token" value="{{ token }}">
-  {% set every = page.every_worker %}
-  <section class="card model-card" aria-labelledby="all-title">
-    <h2 class="title" id="all-title">Writes for every worker</h2>
-    <div class="routes" role="radiogroup" aria-label="Where the model runs">
-      {% for value, route in page.routes.items() %}
-      <label class="route"><input type="radio" name="all|route" value="{{ value }}"{% if every.route == value %} checked{% endif %}><span class="route-name">{{ route.label }}</span><span class="route-detail">{{ route.detail }}</span></label>
+
+  <section class="card model-card" aria-labelledby="claude-title">
+    <h2 class="title" id="claude-title">Anthropic</h2>
+    <label class="field wide"><span>Claude API key</span>
+      <input type="password" name="key|ANTHROPIC_API_KEY" autocomplete="new-password" placeholder="{{ key_words(page.saved_keys.ANTHROPIC_API_KEY) }}">
+      <small class="hint">Stored on this computer only.</small>
+    </label>
+    <fieldset class="field checks-field">
+      <legend>Offer these models</legend>
+      {% for model in page.claude %}
+      <label class="check"><input type="checkbox" name="offer" value="{{ model.value }}"{% if model.ticked %} checked{% endif %}><span class="grow">{{ model.label }}<small class="hint">{{ model.detail }}</small></span></label>
       {% endfor %}
-    </div>
+      <small class="hint">List prices. A million tokens is about 750,000 words.</small>
+    </fieldset>
+  </section>
 
-    <div class="route-fields when-claude">
-      <label class="field wide"><span>Claude API key</span>
-        <input type="password" name="key|ANTHROPIC_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.ANTHROPIC_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
-        <small class="hint">Stored on this computer only. Each worker writes with its usual Claude model. To use another, pick it in the Model setting of a run, or under Choose per worker below.</small>
-      </label>
-    </div>
+  <section class="card model-card" aria-labelledby="openai-title" data-offer-card data-route="openai">
+    <h2 class="title" id="openai-title">OpenAI</h2>
+    <label class="field wide"><span>OpenAI API key</span>
+      <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{{ key_words(page.saved_keys.PEPA_LLM_API_KEY) }}" data-model-key>
+      <small class="hint">Stored on this computer only.</small>
+    </label>
+    <fieldset class="field checks-field">
+      <legend>Offer these models</legend>
+      <div data-offer-box>
+        {% for value in page.openai %}
+        <label class="check"><input type="checkbox" name="offer" value="{{ value }}" checked><span class="grow">{{ value.partition("|")[2] }}</span></label>
+        {% endfor %}
+      </div>
+      <div class="offer-actions"><button type="button" class="text" data-offer-list data-list-url="{{ url_for('console.models_list') }}">Show models</button></div>
+      <small class="hint">Show models asks OpenAI which models your key can use, once; the list is kept here.</small>
+    </fieldset>
+  </section>
 
-    <div class="route-fields when-server">
-      <label class="field wide when-openai"><span>OpenAI API key</span>
-        <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
-        <small class="hint">Stored on this computer only.</small>
-      </label>
-      <div class="field wide when-computer"><span>Server address</span>
-        <div class="combo">
-          <input type="text" name="all|base_url" value="{% if every.route == 'computer' %}{{ every.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
-          <button type="button" class="text" data-pick-address>Choose</button>
-        </div>
-        <small class="hint">Start the program first; a server on this computer needs no key.</small>
+  <section class="card model-card" aria-labelledby="computer-title" data-offer-card data-route="computer">
+    <h2 class="title" id="computer-title">This computer</h2>
+    <div class="field wide"><span>Server address</span>
+      <div class="combo">
+        <input type="text" name="address" value="{{ page.address }}" placeholder="http://localhost:11434/v1" data-address aria-label="Server address">
+        <button type="button" class="text" data-pick-address>Choose</button>
       </div>
-      <div class="field"><span>Model</span>
-        <div class="combo">
-          <input type="text" name="all|model|server" value="{% if every.route not in ['', 'claude'] %}{{ every.model }}{% endif %}" placeholder="Show models lists them" data-model-name>
-          <button type="button" class="text" data-list-models data-app="all" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
-        </div>
-      </div>
+      <small class="hint">Ollama, LM Studio, vLLM or llama.cpp. Start the program first; a server on this computer needs no key.</small>
     </div>
+    <label class="field"><span>Longest text its models read, in tokens</span>
+      <input type="number" name="computer_context" min="2048" max="2000000" value="{{ page.computer_context }}" inputmode="numeric">
+      <small class="hint">Usual: 32,768. A token is about three quarters of a word. Forms warn when what a run reads is longer.</small>
+    </label>
+    <fieldset class="field checks-field">
+      <legend>Offer these models</legend>
+      <div data-offer-box>
+        {% for value in page.computer %}
+        <label class="check"><input type="checkbox" name="offer" value="{{ value }}" checked><span class="grow">{{ value.partition("|")[2] }}</span></label>
+        {% endfor %}
+      </div>
+      <div class="offer-actions"><button type="button" class="text" data-offer-list data-list-url="{{ url_for('console.models_list') }}">Show models</button></div>
+      <small class="hint">Show models asks the server which models it has.</small>
+    </fieldset>
   </section>
 
   <section class="card model-card embedding-card" id="embeddings" aria-labelledby="embeddings-title">
     <h2 class="title" id="embeddings-title">Embeddings</h2>
-    <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. After a change, run Update review index in the Library with Build the index again from scratch chosen in its Settings.</p>
+    <p class="supporting">Turn each summary into numbers, so papers can be found by meaning. The review index is tied to this model: after a change, run Update review index in the Library with Build the index again from scratch chosen in its Settings.</p>
     <div class="fields">
       <label class="field"><span>Provider</span>
         <select name="embedding|provider">
@@ -61,88 +80,37 @@
     </div>
     <div class="route-fields when-embed-gemini">
       <label class="field wide"><span>Gemini API key</span>
-        <input type="password" name="key|GEMINI_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.GEMINI_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}">
+        <input type="password" name="key|GEMINI_API_KEY" autocomplete="new-password" placeholder="{{ key_words(page.saved_keys.GEMINI_API_KEY) }}">
         <small class="hint">Stored on this computer only.</small>
       </label>
     </div>
     <div class="route-fields when-embed-openai">
       <label class="field wide"><span>OpenAI API key</span>
-        <input type="password" name="key|PEPA_EMBED_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_EMBED_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
+        <input type="password" name="key|PEPA_EMBED_API_KEY" autocomplete="new-password" placeholder="{{ key_words(page.saved_keys.PEPA_EMBED_API_KEY) }}" data-model-key>
         <small class="hint">Stored on this computer only.</small>
       </label>
     </div>
     <div class="route-fields when-embed-model">
       <div class="field wide when-embed-server"><span>Server address</span>
         <div class="combo">
-          <input type="text" name="embedding|base_url" value="{% if page.embedding.provider == 'openai-compatible' %}{{ page.embedding.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
+          <input type="text" name="embedding|base_url" value="{% if page.embedding.provider == 'openai-compatible' %}{{ page.embedding.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address aria-label="Embedding server address">
           <button type="button" class="text" data-pick-address>Choose</button>
         </div>
       </div>
       <div class="field"><span>Model</span>
         <div class="combo">
-          <input type="text" name="embedding|model" value="{{ page.embedding.model }}" placeholder="For example bge-m3" data-model-name>
+          <input type="text" name="embedding|model" value="{{ page.embedding.model }}" placeholder="For example bge-m3" aria-label="Embedding model">
           <button type="button" class="text" data-list-models data-app="embedding" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
         </div>
       </div>
     </div>
   </section>
-
-  <details class="per-worker"{% if page.own_choices %} open{% endif %}>
-    <summary>Choose per worker</summary>
-    {% for app in page.apps %}
-    <section class="card model-card" aria-labelledby="{{ app.name }}-title">
-      <h2 class="title" id="{{ app.name }}-title">{{ app.label }}</h2>
-      <div class="routes" role="radiogroup" aria-label="Where the model for {{ app.label | lower }} runs">
-        <label class="route"><input type="radio" name="{{ app.name }}|route" value=""{% if not app.chosen.route %} checked{% endif %}><span class="route-name">Same as every worker</span><span class="route-detail">The choice above</span></label>
-        {% for value, route in page.routes.items() %}
-        <label class="route"><input type="radio" name="{{ app.name }}|route" value="{{ value }}"{% if app.chosen.route == value %} checked{% endif %}><span class="route-name">{{ route.label }}</span><span class="route-detail">{{ route.detail }}</span></label>
-        {% endfor %}
-      </div>
-
-      <div class="route-fields when-claude">
-        {% for slot in app.slots %}
-        <label class="field"><span>{{ slot.label }}</span>
-          <select name="{{ app.name }}|{{ slot.setting }}|claude">
-            <option value="" data-detail="The usual choice">Usual: {% for model in page.claude_models if model.value == slot.default %}{{ model.label }}{% endfor %}</option>
-            {% for model in page.claude_models %}<option value="{{ model.value }}" data-detail="{{ model.detail }}"{% if app.chosen.route == 'claude' and app.chosen[slot.setting] == model.value %} selected{% endif %}>{{ model.label }}</option>{% endfor %}
-          </select>
-          <small class="hint">{{ slot.help }}</small>
-        </label>
-        {% endfor %}
-      </div>
-
-      <div class="route-fields when-server">
-        <label class="field wide when-openai"><span>OpenAI API key</span>
-          <input type="password" name="key|PEPA_LLM_API_KEY" autocomplete="new-password" placeholder="{% if page.saved_keys.PEPA_LLM_API_KEY %}Saved. Paste a new one to replace it{% else %}Paste your key{% endif %}" data-model-key>
-          <small class="hint">Stored on this computer only.</small>
-        </label>
-        <div class="field wide when-computer"><span>Server address</span>
-          <div class="combo">
-            <input type="text" name="{{ app.name }}|base_url" value="{% if app.chosen.route == 'computer' %}{{ app.chosen.base_url }}{% endif %}" placeholder="http://localhost:11434/v1" data-address>
-            <button type="button" class="text" data-pick-address>Choose</button>
-          </div>
-        </div>
-        {% for slot in app.slots %}
-        <div class="field"><span>{{ slot.label }}</span>
-          <div class="combo">
-            <input type="text" name="{{ app.name }}|{{ slot.setting }}|server" value="{% if app.chosen.route not in ['', 'claude'] %}{{ app.chosen[slot.setting] }}{% endif %}" placeholder="{% if slot.setting == 'quality_model' %}Same as the other{% else %}Show models lists them{% endif %}" data-model-name>
-            <button type="button" class="text" data-list-models data-app="{{ app.name }}" data-list-url="{{ url_for('console.models_list') }}">Show models</button>
-          </div>
-          <small class="hint">{{ slot.help }}</small>
-        </div>
-        {% endfor %}
-      </div>
-    </section>
-    {% endfor %}
-  </details>
-
-  <div class="form-actions"><button class="filled">Save</button></div>
 </form>
 
 <details class="per-worker" id="keys">
   <summary>Stored keys</summary>
   <div class="page-head">
-    <p class="supporting">Keys typed above are stored here. A worker that needs a different key gets it here.</p>
+    <p class="supporting">Extra keys for workers that need a different one. Keys typed above are used by every worker.</p>
     <button type="button" class="tonal" data-open="key-dialog">{{ icon.plus() }}Add key</button>
   </div>
   {% if store.stored %}
@@ -160,8 +128,7 @@
     </div>
     {% endfor %}
   </div>
-  <form class="card table-card" method="post" action="{{ url_for('console.keys_assign') }}">
-    <input type="hidden" name="token" value="{{ token }}">
+  <div class="card table-card">
     <table>
       {% for app in store.apps %}
       {% for row in app.rows %}
@@ -169,7 +136,7 @@
         <td class="app-cell">{% if loop.first %}{{ app.name }}{% endif %}</td>
         <td class="supporting">{{ row.label }}</td>
         <td class="select-cell">
-          <select name="assign|{{ app.name }}|{{ row.variable }}" aria-label="{{ app.name }}: {{ row.label }}">
+          <select name="assign|{{ app.name }}|{{ row.variable }}" form="models-form" aria-label="{{ app.name }}: {{ row.label }}">
             <option value="">None chosen</option>
             {% for option in row.options %}<option{% if option == row.chosen %} selected{% endif %}>{{ option }}</option>{% endfor %}
           </select>
@@ -178,17 +145,18 @@
       {% endfor %}
       {% endfor %}
     </table>
-    <div class="form-actions"><button class="filled">Save</button></div>
-  </form>
+  </div>
   {% else %}
   <p class="supporting">No keys stored yet.</p>
   {% endif %}
 </details>
 
-<dialog id="key-dialog" class="dialog">
+<div class="form-actions"><button class="filled" form="models-form">Save</button></div>
+
+<dialog id="key-dialog" class="dialog" aria-labelledby="key-dialog-title">
   <form method="post" action="{{ url_for('console.keys_add') }}" autocomplete="off">
     <input type="hidden" name="token" value="{{ token }}">
-    <h2>Add key</h2>
+    <h2 id="key-dialog-title">Add key</h2>
     <label class="field"><span>What the key is for</span><select name="variable">{% for each in store.variables %}<option value="{{ each.variable }}">{{ each.label }}</option>{% endfor %}</select></label>
     <label class="field"><span>The key</span><input type="password" name="value" autocomplete="new-password" required></label>
     <label class="field"><span>A name to tell it apart from your other keys</span><input type="text" name="name" placeholder="For example: work-openai" required></label>

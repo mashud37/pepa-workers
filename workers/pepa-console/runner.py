@@ -41,14 +41,21 @@ def _to_stderr(line: str) -> None:  # lint-style: ignore FN004
     print(line, file=sys.stderr)
 
 
-def job_environment(app_name):
-    """What a child of this app runs with: the console's own environment plus the folders, models,
-    settings and keys chosen in the console."""
-    environment = dict(os.environ)
+def chosen_environment(app_name):
+    """The folders, models, settings and keys chosen in the console for one app, as the variables the app reads.
+    Every app's own command reads these too, so all of them work on the same project."""
+    environment = {}
     environment.update(paths.environment_for(app_name))
     environment.update(models.environment_for(app_name))
     environment.update(options.environment_for(app_name))
     environment.update(keys.environment_for(app_name))
+    return environment
+
+
+def job_environment(app_name):
+    """What a child of this app runs with: the console's own environment plus everything chosen in the console."""
+    environment = dict(os.environ)
+    environment.update(chosen_environment(app_name))
     environment.update(CHILD_ENVIRONMENT)
     return environment
 
@@ -109,7 +116,7 @@ async def run_command(
         proc.terminate()
         try:
             await asyncio.wait_for(proc.wait(), timeout=3)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
         raise
 

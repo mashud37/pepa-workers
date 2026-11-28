@@ -1,52 +1,57 @@
 {% extends "base.html" %}
-{% import "_icons.html" as icon %}
-{% block title %}{% if conversation %}{{ conversation.title }} · {% endif %}Ask · Explore · pepa{% endblock %}
+{% import "_side.html" as side with context %}
+{% import "_paper_picker.html" as picker with context %}
+{% block title %}{% if conversation %}{{ conversation.title }} · {% endif %}Ask · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% include "_page_head.html" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
     <li><a href="{{ url_for('explore.ask_page') }}">Ask</a></li>
-    <li aria-current="page">{% if conversation %}{{ conversation.title }}{% else %}New question{% endif %}</li>
+    <li aria-current="page">{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</li>
   </ol>
 </nav>
 
 <div class="paper-layout">
   <div class="paper-main">
+    <div class="chat" id="reading">
+      {% if conversation %}
+      {% for turn in conversation.turns %}
+      <h2 class="chat-question"><span class="visually-hidden">You asked: </span>{{ turn.question }}</h2>
+      <section class="card chat-answer" aria-label="Answer">
+        <div class="prose">{{ turn.answer | safe }}</div>
+        <p class="meta">{{ turn.when }}{% if turn.model %} · {{ turn.model }}{% endif %}</p>
+        {% if turn.read %}
+        <details class="paper-chips">
+          <summary>Read: {{ turn.read.parts }}{% if turn.read.passages %}, the {{ turn.read.passages }} closest passages{% endif %} · {{ turn.read.papers | length }} paper{% if turn.read.papers | length != 1 %}s{% endif %}</summary>
+          <div class="check-row">
+            {% for paper in turn.read.papers %}<a class="chip chip-link" href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.name }} · about {{ "{:,}".format((paper.tokens * 0.75) | round(-2) | int) }} words</a>{% endfor %}
+          </div>
+        </details>
+        {% endif %}
+      </section>
+      {% endfor %}
+      {% endif %}
+      {% if shown and request.args.asked %}<h2 class="chat-question"><span class="visually-hidden">You asked: </span>{{ request.args.asked }}</h2>{% endif %}
+      {% if shown %}<div class="chat-waiting">{% include "_shown_run.html" %}</div>{% endif %}
+    </div>
+
     {% if conversation %}
-    {% for turn in conversation.turns %}
-    <section class="card turn">
-      <h2 class="title">{{ turn.question }}</h2>
-      <div class="prose">{{ turn.answer | safe }}</div>
-      <p class="meta">{{ turn.when }}</p>
+    <section class="card chat-composer" aria-label="Your next question" data-chat-end>
+    {% include "_ask_form.html" %}
     </section>
-    {% endfor %}
-    {% endif %}
-    {% include "_shown_run.html" %}
-    {% if conversation %}
-    <form method="post" action="{{ url_for('explore.ask_start') }}" data-busy="Asking…">
-      <input type="hidden" name="token" value="{{ token }}">
-      <input type="hidden" name="conversation" value="{{ conversation.file }}">
-      <label class="field"><span>Follow up</span><textarea name="question" rows="3" required></textarea></label>
-      <div class="form-actions"><button class="filled">Ask</button></div>
-    </form>
     {% endif %}
   </div>
+
   {% if conversation %}
-  <aside class="paper-side" aria-label="Papers drawn on">
+  <aside class="paper-side" aria-label="About this chat">
     <section class="card side-card">
-      <div class="side-head">
-        <h2 class="title">Drawn on</h2>
-        <button type="button" class="text" data-open="add-to-list">{{ icon.plus() }}Add to a list</button>
-      </div>
-      {% if conversation.list %}<p class="meta">From the list {{ conversation.list }}</p>{% endif %}
-      <ul class="side-list">
-        {% for paper in conversation.papers %}
-        <li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>
-        {% endfor %}
-      </ul>
+      <h2 class="title">Papers in this chat</h2>
+      {{ picker.field(ask, picked, url_for('explore.conversation_page'), True) }}
     </section>
+    {{ side.actions(copy="reading", markdown_url=url_for('explore.conversation_markdown', file=conversation.file)) }}
+    {{ side.next_step("Next", "Turn this chat into the outline of an argument, paragraph by paragraph. The chat is filled in for you.", url_for('draft.outline_page', literature='conversation:' ~ conversation.file), "Outline an argument from this chat") }}
+    {{ side.manage("chat:" ~ conversation.file, conversation.title, "this chat") }}
   </aside>
-  {% with collect_ticked = False, stems = conversation.papers | map(attribute="stem") | list %}{% include "_add_to_list.html" %}{% endwith %}
   {% endif %}
 </div>
 {% endblock %}

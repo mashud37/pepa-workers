@@ -1,0 +1,55 @@
+{# The side panel every result page shares: what to do with it, the next step, the papers it drew on, and its name with Rename and Delete. #}
+{% import "_icons.html" as icon %}
+{% import "_references.html" as references with context %}
+
+{% macro actions(copy="", word_key="", markdown_url="", open_url="") %}
+<section class="card side-card">
+  <div class="side-actions side-actions-stacked">
+    {% if copy %}<button type="button" class="text" data-copy-all="{{ copy }}">{{ icon.copy_in() }}Copy all</button>{% endif %}
+    {% if word_key %}<a class="button text" href="{{ url_for('draft.word_download', key=word_key) }}">{{ icon.download() }}Download as Word</a>{% endif %}
+    {% if markdown_url %}<a class="button text" href="{{ markdown_url }}">{{ icon.download() }}Download as Markdown</a>{% endif %}
+    {% if open_url %}<a class="button text" href="{{ open_url }}" target="_blank" rel="noopener">{{ icon.open_new() }}Open on its own<span class="visually-hidden"> (new tab)</span></a>{% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{% macro next_step(title, detail, href, label) %}
+<section class="card side-card">
+  <h2 class="title">{{ title }}</h2>
+  <p class="supporting">{{ detail }}</p>
+  <a class="button tonal side-button" href="{{ href }}">{{ label }}</a>
+</section>
+{% endmacro %}
+
+{% macro drawn_on(papers, export_name, heading="Drawn on") %}
+{% if papers %}
+<section class="card side-card">
+  <h2 class="title">{{ heading }}</h2>
+  <div class="side-actions">
+    <button type="button" class="text" data-open="add-to-list">{{ icon.plus() }}Add to a list</button>
+    {{ references.export_button(export_name, papers | map(attribute="stem") | list) }}
+  </div>
+  <ul class="side-list">
+    {% for paper in papers %}<li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.name }}</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro manage(key, name, words) %}
+<section class="card side-card">
+  <h2 class="title">Name</h2>
+  <form class="side-form" method="post" action="{{ url_for('console.kept_rename') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="key" value="{{ key }}">
+    <input type="hidden" name="back" value="{{ request.full_path }}">
+    <label class="field"><span class="visually-hidden">Name of {{ words }}</span><input type="text" name="name" value="{{ name }}" maxlength="120"></label>
+    <button class="text">Rename</button>
+  </form>
+  <form method="post" action="{{ url_for('console.kept_delete') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="key" value="{{ key }}">
+    <button class="text danger">{{ icon.remove() }}Delete {{ words }}</button>
+  </form>
+</section>
+{% endmacro %}

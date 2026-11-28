@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
-{% block title %}{{ theme.name }} · Map · Explore · pepa{% endblock %}
+{% import "_papers.html" as papers with context %}
+{% import "_run_form.html" as run with context %}
+{% block title %}{{ theme.name }} · Map · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% macro as_prose(text) %}{% if inline_markdown is defined %}{{ inline_markdown(text) | safe }}{% else %}{{ text }}{% endif %}{% endmacro %}
+{% include "_page_head.html" %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
     <li><a href="{{ url_for('explore.map_page', map=field_map.file) }}">{{ field_map.title }}</a></li>
@@ -11,41 +14,53 @@
 </nav>
 {% include "_shown_run.html" %}
 
+{% set all_stems = (theme.papers + theme.shared) | map(attribute="stem") | list %}
 <div class="page-head">
   <div class="heading">
     <h2 class="document-title">{{ theme.name }}</h2>
     <p class="supporting">{{ theme.papers | length }} paper{% if theme.papers | length != 1 %}s{% endif %}{% if theme.shared %}, and {{ theme.shared | length }} shared with other themes{% endif %}{% if not theme.can_detail %}. A theme of {{ theme.detail_smallest }} papers or more can be mapped in detail.{% endif %}</p>
   </div>
   <div class="actions">
+    <a class="button text" href="{{ url_for('explore.ask_page', mode='question', about='theme', theme=field_map.file ~ '|' ~ theme.id) }}">Ask about this theme</a>
     <button type="button" class="tonal" data-open="add-to-list">{{ icon.plus() }}Add its papers to a list</button>
-    {% if theme.can_detail %}<a class="button text" href="{{ url_for('explore.theme_detail_new', map=field_map.file, theme=theme.id) }}">Map this theme in detail</a>{% endif %}
   </div>
 </div>
-{% with collect_ticked = False, stems = (theme.papers + theme.shared) | map(attribute="stem") | list %}{% include "_add_to_list.html" %}{% endwith %}
+{% with collect_ticked = False, stems = all_stems %}{% include "_add_to_list.html" %}{% endwith %}
 
 <div class="paper-layout">
   <div class="paper-main">
     <article class="card document prose">
-      {% if theme.discussion %}<h3>Discussion</h3><p>{{ theme.discussion }}</p>{% endif %}
-      {% if theme.arguments %}<h3>Key arguments</h3><ul>{% for item in theme.arguments %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
-      {% if theme.concepts %}<h3>Key concepts</h3><ul>{% for item in theme.concepts %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
-      {% if theme.methods %}<h3>Methods</h3><p>{{ theme.methods }}</p>{% endif %}
-      {% if theme.empirical %}<h3>Empirical contexts</h3><p>{{ theme.empirical }}</p>{% endif %}
+      {% if theme.discussion %}<h3>Discussion</h3><p>{{ as_prose(theme.discussion) }}</p>{% endif %}
+      {% if theme.arguments %}<h3>Key arguments</h3><ul>{% for item in theme.arguments %}<li>{{ as_prose(item) }}</li>{% endfor %}</ul>{% endif %}
+      {% if theme.concepts %}<h3>Key concepts</h3><ul>{% for item in theme.concepts %}<li>{{ as_prose(item) }}</li>{% endfor %}</ul>{% endif %}
+      {% if theme.methods %}<h3>Methods</h3><p>{{ as_prose(theme.methods) }}</p>{% endif %}
+      {% if theme.empirical %}<h3>Empirical contexts</h3><p>{{ as_prose(theme.empirical) }}</p>{% endif %}
       {% if not theme.discussion and not theme.arguments %}<p>This map holds no description of its themes. Make a new map to see what each theme discusses.</p>{% endif %}
     </article>
     <h3 class="section-title">Papers</h3>
-    <ul class="list file-list">
-      {% for paper in theme.papers %}
-      <li class="row-item"><a class="result" href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}"><span class="result-title">{{ paper.title }}</span><span class="result-authors">{{ paper.authors }}</span></a></li>
-      {% endfor %}
-    </ul>
+    {{ papers.paper_list(theme.papers, back=request.full_path) }}
     {% if theme.shared %}
     <h3 class="section-title">Also drawn on, shared with another theme</h3>
-    <ul class="list file-list">
-      {% for paper in theme.shared %}
-      <li class="row-item"><a class="result" href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}"><span class="result-title">{{ paper.title }}</span><span class="result-authors">{{ paper.authors }}</span></a></li>
-      {% endfor %}
-    </ul>
+    {{ papers.paper_list(theme.shared, back=request.full_path, label="Shared papers") }}
+    {% endif %}
+
+    {% if theme.can_detail %}
+    {% include "_missing.html" %}
+    <div class="gate-body"{% if missing %} inert{% endif %}>
+    <section class="card start" aria-labelledby="detail-title">
+      <h3 class="title" id="detail-title">Map this theme in detail</h3>
+      <p class="supporting">Sorts this theme's papers into smaller themes and describes each one.</p>
+      <form class="run-form" method="post" action="{{ url_for('explore.theme_detail_make') }}"{% if not missing %} data-cost-url="{{ url_for('explore.theme_estimate') }}"{% endif %}>
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="map" value="{{ field_map.file }}">
+        <input type="hidden" name="theme" value="{{ theme.id }}">
+        {{ run.uses(uses) }}
+        <div class="fields">{{ run.fields(run_models) }}</div>
+        {{ run.cost_line() }}
+        {{ run.run_button("Map this theme in detail") }}
+      </form>
+    </section>
+    </div>
     {% endif %}
   </div>
   <aside class="paper-side" aria-label="Connections">

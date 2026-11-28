@@ -1,0 +1,9 @@
+{# The one pager: Previous on the left, where you are in the middle, Next on the right, each always in its place. #}
+{% import "_icons.html" as icon %}
+{% macro pager(page, pages, previous_url, next_url, label, swap=False) %}
+<nav class="pager" aria-label="{{ label }}">
+  <span class="pager-side">{% if page > 1 %}<a class="button text" href="{{ previous_url }}"{% if swap %} data-swap-link{% endif %}>{{ icon.back() }}Previous</a>{% endif %}</span>
+  <span class="meta pager-where">Page {{ page }} of {{ pages }}</span>
+  <span class="pager-side pager-next">{% if page < pages %}<a class="button text" href="{{ next_url }}"{% if swap %} data-swap-link{% endif %}>Next{{ icon.forward() }}</a>{% endif %}</span>
+</nav>
+{% endmacro %}

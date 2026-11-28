@@ -83,78 +83,59 @@ TIPS = {
         "Process items can run just one of your lists.",
         "The filters above the list combine. Clear filters brings everything back.",
         "Click a year bar to see only those years, or type a range under it.",
-        "Look up citations finds each paper's DOI for free: in the paper, in Zotero, or on Crossref.",
+        "Look up citations asks only the places you tick, in your order. Zotero first keeps it on this computer.",
+        "Click a column's name to sort by it, Cited by included.",
     ],
     "apps": [
         "Every worker works on its own. Open one to see all it can do.",
         "Each worker's page has a Settings card for how it runs.",
     ],
     "explore": [
-        "Advanced search looks in one part of the summaries, such as their methods.",
-        "Plain words search the whole text too.",
+        "Search by words looks in every prepared paper. By meaning finds papers on the same idea in other words.",
+        "Paste a whole text of yours and I find the papers closest to it.",
+        "Tick results to ask about them, add them to a list, or find more like them.",
+        "Shift-click ticks every paper between two ticks.",
     ],
     "explore/map": [
         "A map sorts your papers into themes. Open a theme for its papers and its neighbours.",
-        "A theme of six or more papers can be mapped in detail.",
+        "Group by citations to see who cites whom in your library.",
         "Map a list to see how just its papers fall into themes.",
     ],
     "explore/ask": [
-        "Follow-up questions keep the same papers.",
-        "Ask about a list and I answer only from its papers.",
-        "Every conversation is kept here to reopen.",
+        "Tick what I read of each paper: the brief, the rundown, the quotes or the whole text.",
+        "Name the papers and I read every one of them. Only the whole library is searched.",
+        "Chat with one paper or a few: type part of a name and press Add.",
+        "Ask the literature takes the whole library, one list, or one theme from a map.",
+        "Work on your own text gives notes on your points, an outline, or a check of a draft.",
+        "Every chat is kept here to reopen and go on, with another model if you like.",
     ],
-    "explore/document": [
-        "Give me any text of yours and I find the papers closest to it.",
-        "Every find is kept, so you can reopen it later.",
-    ],
-    "explore/reviews": [
-        "Follow my points keeps your order. Otherwise I find the threads in the papers.",
-        "The papers the notes drew on are listed beside them.",
-        "Export references gives a file Zotero can import.",
-        "Notes are for thinking with. Copy what helps, or take them to Word.",
-    ],
-    "explore/citations": [
-        "Looking papers up by DOI and on Crossref is free. Run it from the Library.",
-        "Connect Zotero in Settings and I read your DOIs straight from it.",
-        "Each paper page shows how it was found.",
+    "explore/notes": [
+        "The papers the notes drew on are listed with them.",
+        "Make an outline from this lets an outline lean on these notes.",
     ],
     "explore/lists": [
-        "Map a list, ask about it or gather notes on it from its page.",
+        "Map a list, ask about it or get notes on it from its page.",
         "Export references gives a file for your reference manager.",
     ],
-    "draft": [
-        "Ideas is for trying things out. Nothing here has to be right the first time.",
-        "An outline can lean on notes from Explore.",
+    "develop": [
+        "This is for trying things out. Nothing here has to be right the first time.",
     ],
-    "draft/outline": [
+    "develop/outline": [
         "Describe the idea loosely. The outline shows the argument it could make.",
-        "An outline can lean on notes from Explore.",
-        "Open an outline to revise it, or to sketch it in prose.",
+        "An outline can lean on an earlier answer or notes.",
+        "Open an outline to change it; the new outline is kept beside the first.",
     ],
-    "draft/draft": [
-        "A sketch needs an outline and some notes from Explore.",
-        "A sketch is for seeing how an idea reads. Pull it apart freely.",
+    "develop/check": [
+        "Check the argument, the papers your text misses, or both, in one report.",
+        "Check against a list to keep to one debate.",
     ],
-    "draft/feedback": [
-        "Feedback reads how your argument builds, part by part.",
-        "Give me an outline, a sketch or any text of your own.",
-    ],
-    "draft/gaps": [
-        "Check against a list or a theme to keep to one debate.",
-        "The papers a check names can go straight into a list.",
-    ],
-    "draft/read": [
-        "Made from shows what this came from. Next is what it can become.",
+    "develop/read": [
+        "Made from shows what this came from.",
         "Every output is kept, so you can come back to it.",
         "Copy one part, or take the whole text to Word.",
     ],
-    "draft/structures": [
-        "Each bar is how much of a paper that part usually takes.",
-        "Open a part to see how its paragraphs usually run.",
-        "A structure shows how your field tends to argue. An outline can lean on one.",
-    ],
     "paper": [
-        "The cards beside the paper show its themes, related papers and citations.",
+        "Ask about this paper right here. I read the parts you tick.",
         "Add this paper to a list to explore it with others.",
     ],
     "jobs": [
@@ -165,7 +146,7 @@ TIPS = {
         "Each worker's own folders are made the first time it runs.",
     ],
     "models": [
-        "One choice here writes for every worker. Choose per worker only when one should differ.",
+        "Tick the models to offer here. Every form then lets you pick one of them.",
         "A model on this computer needs no key and keeps every item on this computer.",
         "Show models asks the provider which models your key can use.",
         "Keys are kept on this computer, outside your project folder.",

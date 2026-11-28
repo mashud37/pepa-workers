@@ -1,9 +1,10 @@
 <div class="run" data-log="{{ log_url }}"{% if reload_when_done %} data-reload-when-done{% endif %} data-poll="{{ poll_ms }}" data-read-url="{{ url_for('console.view_page', name='pepa-sum', slot='results', relative='sum_NAME.md') }}">
   <div class="run-head">
-    <span class="status status-{{ run.status }}" data-status>{{ run.label }}</span>
+    <span class="status status-{{ run.status }}" data-status role="status">{{ run.label }}</span>
     {% if run.steps %}
     <ol class="steps" data-steps>
-      {% for step in run.steps %}<li><span class="dot dot-{{ step.status }}"></span>{{ step.label }}</li>{% endfor %}
+      {% set step_words = {"running": "running", "ok": "done", "failed": "failed", "cancelled": "stopped", "waiting": "waiting", "skipped": "skipped", "paused": "paused"} %}
+      {% for step in run.steps %}<li><span class="dot dot-{{ step.status }}" aria-hidden="true"></span>{{ step.label }}<span class="visually-hidden" data-step-word> ({{ step_words.get(step.status, step.status) }})</span></li>{% endfor %}
     </ol>
     {% endif %}
     <span class="meta elapsed" data-elapsed>{{ run.elapsed }}</span>
@@ -11,13 +12,13 @@
       <input type="hidden" name="token" value="{{ token }}">
       <button class="text danger">Stop</button>
     </form>
-    <button type="button" class="text" data-run-close="{{ log_url[:-4] }}/dismiss"{% if run.status == "running" %} hidden{% endif %}>Close</button>
-    <button type="button" class="text" data-run-hide>Keep running in the background</button>
+    <button type="button" class="text" data-run-close="{{ log_url[:-4] }}/dismiss"{% if run.status == "running" %} hidden{% endif %}>Clear from list</button>
+    <button type="button" class="text" data-run-hide{% if run.status != "running" %} hidden{% endif %}>Keep running in the background</button>
   </div>
   {% if run.can_continue is defined %}
   <div class="run-ask" data-ask hidden>
     <p data-ask-text></p>
-    <form method="post" action="{{ log_url[:-4] }}/continue" data-fetch="run" data-slot="pipeline-run">
+    <form method="post" action="{{ log_url[:-4] }}/continue" data-fetch="run" data-slot="run-window-panel">
       <input type="hidden" name="token" value="{{ token }}">
       <input type="hidden" name="approve" data-ask-approve>
       <button class="filled" data-ask-button>Continue</button>

@@ -1,0 +1,30 @@
+{# The one shape of every run form: what it works on, its choices, More settings, the cost and size line, then Run. #}
+
+{% macro uses(words) %}
+<p class="meta uses">{{ words }}</p>
+{% endmacro %}
+
+{% macro fields(list) %}
+{% for field in list %}{% include "_setting.html" %}{% endfor %}
+{% endmacro %}
+
+{% macro more(list, summary="More settings") %}
+{% if list %}
+<details class="more-settings">
+  <summary>{{ summary }}</summary>
+  <div class="fields">{% for field in list %}{% include "_setting.html" %}{% endfor %}</div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro cost_line(first_words="", approve="") %}
+<p class="meta cost-line" data-cost role="status">{{ first_words }}</p>
+<input type="hidden" name="approve" value="{{ approve }}" data-approve>
+{% endmacro %}
+
+{% macro run_button(label, cancel_url="") %}
+<div class="form-actions">
+  {% if cancel_url %}<a class="button text" href="{{ cancel_url }}">Cancel</a>{% endif %}
+  <button class="filled">{{ label }}</button>
+</div>
+{% endmacro %}

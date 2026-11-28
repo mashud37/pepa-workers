@@ -1,16 +1,18 @@
 # Models
 
-Summaries, notes, outlines and sketches are written by a language model. On the **Models** page,
-choose one of three providers: Anthropic (Claude), OpenAI, or a model running on this computer.
+Summaries, notes, outlines and sketches are written by a language model from Anthropic (Claude),
+OpenAI, or a server running on this computer.
 
 ## Choosing a model
 
-1. On **Models**, pick the provider.
-2. For Anthropic or OpenAI, paste its API key; the models that key can use appear in the menu.
-3. Pick a model. **Choose per worker** gives one worker a different model.
+1. On **Models**, paste the key for Anthropic or OpenAI, or give the address of the server on this
+   computer.
+2. **Show models** lists the models that key or server offers. Tick the ones to offer, then **Save**.
+3. Every form that calls a model has a **Model** menu of the ticked models, and remembers the last
+   choice. Pick a different one for any run, a follow-up question included.
 
-pepa-review and pepa-plan use two models: one for the many short steps, such as labelling every
-paragraph, and one for the writing.
+pepa-review and pepa-plan use two models in some runs: one for the many short steps, such as
+labelling every paragraph, and one for the writing.
 
 Batch mode halves the price of a large run. It works with Claude and with OpenAI; a model on
 another server runs without it.
@@ -20,9 +22,14 @@ another server runs without it.
 With [Ollama](https://ollama.com) installed, `ollama pull qwen3:8b` fetches a model. Its address is
 `http://localhost:11434/v1` and its name `qwen3:8b`, and nothing leaves the computer.
 
-pepa-sum sends each paper whole when it fits the model's context window, 32,768 tokens unless
-`CONTEXT_TOKENS` in pepa-sum's `env.yaml` says otherwise. Ollama drops whatever goes past its own
-context length, so start it with `OLLAMA_CONTEXT_LENGTH` set to the same number.
+pepa-sum sends each paper whole when it fits the model's context window, the number given on
+**Models** as "Longest text its models read" (usually 32,768 tokens). Ollama drops whatever goes past
+its own context length, so start it with `OLLAMA_CONTEXT_LENGTH` set to the same number.
+
+## Thinking
+
+Some models think before they answer. Each worker's page under **Settings › Workers** has "How much the model thinks":
+as little as the model allows, its usual amount, or more. A model on this computer never thinks.
 
 ## Embeddings
 

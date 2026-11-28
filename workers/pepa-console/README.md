@@ -16,12 +16,12 @@ flowchart TD
 
 | Page | What it does |
 |---|---|
-| Library | The items and how far each stage has got; drop PDFs on it to add them, tick items to process only those, and press Process items to run the stages in order |
-| Apps | One page per worker, each command as a form with its live log, its run settings, and every file it reads or writes |
-| Explore | Search the papers, map them into themes, ask questions of them, find those closest to a text of your own, gather notes on what the papers say about your points, see the most cited papers, read a paper with its connections beside it, and keep literature lists |
-| Ideas | Outline an idea, sketch it in prose from an outline and literature notes, get feedback on a text's argument, check a text for papers it misses, and see how papers in the library are structured; each result shows what it was made from and offers the next step |
-| Jobs | Every run, kept for as long as chosen there |
-| Settings | Folders: the project folder, and where each worker reads and writes. Models: which model and server each worker writes and embeds with. Keys: store a key once and choose which workers get it |
+| Library | The items and how far each stage has got; drop PDFs on it to add them, tick items to ask about them, add them to a list or process only those, and press Process items to run the stages in order |
+| Apps | One page per worker, each command as a form with its live log, its settings, and every file it reads or writes |
+| Explore | Search the papers, or one list's papers, by their words, their meaning or a whole text of your own; map them into themes or by who cites whom; ask about one paper, ticked papers, a list or the whole library, as an answer or as notes on your points; read a paper with its connections beside it, and keep literature lists |
+| Develop | Outline an idea and write an outline out as a sketch; check a text's argument and the papers it misses; each result shows what it was made from |
+| Jobs | Every run, kept for as long as chosen there; the chip at the bottom left shows the runs of the moment on every page |
+| Settings | Folders: the project folder, and where each worker reads and writes. Models: the keys, and the models every form offers. Workers: each worker's general settings. References: Zotero or an export file for looking up citations |
 | Guide | How to start, and what each worker does |
 
 ## Setup
@@ -36,6 +36,7 @@ python manage.py install
 | Action | Command |
 |---|---|
 | Open the web console | `python manage.py` |
+| Open any worker's own menu from one list | `python manage.py --cli` |
 | List every worker and its commands | `python manage.py status` |
 | Run one worker command | `python manage.py run <app> <command>` |
 | Check dependencies | `python manage.py install` |

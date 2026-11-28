@@ -1,0 +1,11 @@
+<label class="field"><span>Notes to lean on</span>
+  <select name="literature">
+    <option value="" data-detail="{{ none_detail }}">None</option>
+    {% for group in notes_groups %}
+    <optgroup label="{{ group.label }}">
+      {% for each in group.options %}<option value="{{ each.key }}" data-detail="{{ each.when }}"{% if each.key == chosen_notes %} selected{% endif %}>{{ each.label }}</option>{% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+  <small class="hint">Usual: none. {{ none_detail }}.{% if not notes_groups %} Keep notes or an answer under <a href="{{ url_for('explore.ask_page') }}">Ask</a> to lean on them here.{% endif %}</small>
+</label>

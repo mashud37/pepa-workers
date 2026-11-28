@@ -12,8 +12,9 @@ language model writes the prose.
 
 ## Use it
 
-1. On **Ideas › Sketch**, choose an outline and literature notes. Each paragraph of the
-   outline goes into the section its move belongs to.
+1. Open an outline under **Develop › Outline** and use **Write it out as a sketch**: choose notes
+   to lean on, how many passages from your papers each paragraph draws on, and how many samples of
+   your writing it matches. Each paragraph of the outline goes into the section its move belongs to.
 2. The sketch opens when it is written, with the papers it drew on beside it. Copy a section or the
    whole sketch, or download it as a Word file.
 

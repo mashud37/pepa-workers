@@ -33,6 +33,7 @@ LENGTHS = {
 STATUSES = {
     "": "Any status",
     "unprepared": "Not prepared",
+    "prepared": "Prepared",
     "unsummarised": "Prepared, not summarised",
     "summarised": "Summarised",
     "skipped": "Skipped in a stage",
@@ -69,6 +70,7 @@ SORT_COLUMNS = [
     "title",
     "authors",
     "year",
+    "cited_by",
     "pages",
     "prepared",
     "summarised",
@@ -232,9 +234,10 @@ def author_line(authors):
 
 def library_context():
     """What every item's row is built from, each read once: progress, skips, batches, lists and citations."""
-    present = folders.matching_names(folders.PDFS_WAITING)["names"]
+    library = folders.library_names()
+    present = library["present"]
     removed = paths.load_removed()
-    names = sorted(set(present) | set(removed), key=str.lower)
+    names = library["names"]
     count_in_background(paths.chosen("pepa-prep", "sources"), present)
     return {
         "names": names,
@@ -260,7 +263,7 @@ def library_item(name, context):
     stem = Path(name).stem
     pages = context["counts"].get(name, {}).get("pages")
     if name not in context["present"]:
-        pages = context["removed"][name]["pages"]
+        pages = context["removed"].get(name, {}).get("pages")
     facts = context["facts"].get(stem, {})
     named = connections.named(stem)
     cite = ""
@@ -285,6 +288,7 @@ def library_item(name, context):
         "title": facts.get("title") or named["title"],
         "authors": author_line(facts.get("authors") or []) or named["authors"],
         "year": facts.get("year"),
+        "cited_by": facts.get("cited_by_count"),
         "venue": facts.get("venue") or "",
         "cite": cite,
         "lists": context["lists"].get(stem, []),
@@ -308,6 +312,8 @@ def has_status(item, status):
     """Whether an item is where a Status choice names; the empty choice takes every item."""
     if status == "unprepared":
         return item["prepared"] == 0
+    if status == "prepared":
+        return item["prepared"] > 0
     if status == "unsummarised":
         return item["prepared"] > 0 and item["summarised"] < item["prepared"]
     if status == "summarised":
@@ -422,7 +428,7 @@ def filter_menus(items, threshold):
 
 def sort_key(column, item):
     """What one item sorts by for a column; an item with no pages or year yet counts as -1, so it sorts first."""
-    if column in ("pages", "year"):
+    if column in ("pages", "year", "cited_by"):
         return -1 if item[column] is None else item[column]
     if column in ("prepared", "summarised"):
         return item[column]
@@ -470,6 +476,7 @@ def remove_copies(names):
     folder = paths.chosen("pepa-prep", "sources")
     removed = paths.load_removed()
     kept = []
+    removed_count = 0
     for name in names:
         path = folder / name
         if not path.is_file() or Path(name).name != name:
@@ -479,8 +486,9 @@ def remove_copies(names):
             continue
         removed[name] = {"pages": count_pages(path)}
         path.unlink()
+        removed_count += 1
     paths.write_json(paths.removed_file(), removed)
-    return {"removed": len(names) - len(kept), "kept": kept}
+    return {"removed": removed_count, "kept": kept}
 
 
 # ---- Chapter starts ----

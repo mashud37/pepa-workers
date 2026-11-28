@@ -1,0 +1,55 @@
+{# Papers wherever they are shown: one list with tick boxes, one actions bar and one menu per row, the same on every page. #}
+{% import "_icons.html" as icon %}
+
+{% macro actions_bar(ask=True, similar=True, add=True, open_one=True) %}
+<button type="button" class="text" data-ticked-to="{{ url_for('explore.ask_page') }}" data-needs-ticks{% if not ask %} hidden{% endif %}>Ask about these</button>
+<button type="button" class="text" data-open="add-to-list" data-needs-ticks{% if not add %} hidden{% endif %}>Add to a list</button>
+<button type="button" class="text" data-ticked-to="{{ url_for('explore.explore_page', by='similar') }}" data-needs-ticks{% if not similar %} hidden{% endif %}>Find similar</button>
+<button type="button" class="text" data-ticked-to="{{ url_for('explore.paper_page', back=request.full_path) }}" data-needs-ticks="one"{% if not open_one %} hidden{% endif %}>Open</button>
+{% endmacro %}
+
+{# A row menu given a skip_name sits inside the Library's skip form, whose token and return address its skip buttons post. #}
+{% macro row_menu(paper, skip_name="") %}
+{% if paper.prepared is not defined or paper.prepared %}<a class="button text row-ask" href="{{ url_for('explore.ask_page', stem=paper.stem) }}">Ask<span class="visually-hidden"> about {{ paper.name }}</span></a>{% endif %}
+<details class="row-menu">
+  <summary class="icon" aria-label="More for {{ paper.name }}">{{ icon.more() }}</summary>
+  <div class="menu row-menu-panel">
+    {% if paper.prepared is not defined or paper.prepared %}
+    <a class="menu-option" href="{{ url_for('explore.paper_page', stem=paper.stem, tab='Summary', back=request.full_path) }}">Open summary</a>
+    <a class="menu-option" href="{{ url_for('explore.paper_page', stem=paper.stem, tab='Full text', back=request.full_path) }}">Open text</a>
+    {% endif %}
+    <button type="button" class="menu-option" data-open="add-to-list" data-only-stem="{{ paper.stem }}">Add to a list</button>
+    {% if skip_name %}
+    {% set only_this = url_for('console.papers_set_aside', only=skip_name) %}
+    <button class="menu-option" name="action" value="skip-prep" formaction="{{ only_this }}">Skip when preparing</button>
+    <button class="menu-option" name="action" value="skip-sum" formaction="{{ only_this }}">Skip when summarising</button>
+    <button class="menu-option" name="action" value="skip-cite" formaction="{{ only_this }}">Skip when looking up citations</button>
+    <button class="menu-option" name="action" value="include" formaction="{{ only_this }}">Stop skipping</button>
+    <button class="menu-option danger" formaction="{{ url_for('console.papers_remove', only=skip_name) }}">Remove from library</button>
+    {% endif %}
+  </div>
+</details>
+{% endmacro %}
+
+{% macro paper_list(papers, back, label="Papers", extra_actions="") %}
+<div class="paper-select" data-select>
+  <div class="bulk-bar">
+    <label class="tick-all"><input type="checkbox" data-select-all aria-label="Tick all {{ label | lower }} shown"></label>
+    <span class="ticked-count" data-ticked-count role="status">0 ticked</span>
+    <span class="bulk-actions">{{ actions_bar() }}{{ extra_actions }}</span>
+  </div>
+  <ul class="list file-list paper-rows">
+    {% for paper in papers %}
+    <li class="row-item ticked-row">
+      <input type="checkbox" value="{{ paper.stem }}" data-pick aria-label="Tick {{ paper.name }}">
+      <a class="result" href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">
+        <span class="result-title">{{ paper.name }}</span>
+        {% if paper.note %}<span class="result-authors">{{ paper.note }}</span>{% endif %}
+        {% if paper.parts and paper.parts | length > 1 %}<span class="result-snippet">{% for part in paper.parts %}{% if part.matched %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</span>{% endif %}
+      </a>
+      {{ row_menu(paper) }}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endmacro %}

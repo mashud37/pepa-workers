@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Not here · pepa{% endblock %}
+{% block content %}
+<div class="empty">
+  <h1>This page is not here</h1>
+  <p class="supporting">The address may be old, or the paper or file it names may have been moved or removed.</p>
+  <a class="button tonal" href="{{ url_for('console.library') }}">Back to the Library</a>
+</div>
+{% endblock %}

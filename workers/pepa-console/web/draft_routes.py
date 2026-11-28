@@ -1,177 +1,177 @@
-"""Serve the Ideas pages: outline, sketch, feedback, gap checks and structures, each output beside what it came from.
-Each paid step shows its cost first.
+"""Start outlines and checks of a text, and show each output's own page with its next runs.
+The Ask page holds their forms, under Work on your own text.
 """
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from werkzeug.utils import secure_filename
 
-from web import drafting, jobs, models, options, word_export
+from web import drafting, jobs, models, word_export
 
 bp = Blueprint("draft", __name__)
 WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-# The inputs an action's form and estimate page pass along, besides its main text.
-INPUT_NAMES = [
-    "source",
-    "literature",
-    "review",
-    "structure",
-    "papers",
-    "revise",
-    "feedback",
-]
 
 
-def wanted_action(action):
-    """The action an address names, or a 404 for one there is not."""
-    if action not in drafting.ACTIONS:
-        abort(404)
-    return action
-
-
-def wanted_inputs(values):
-    """The inputs of an action, as a form or an address gives them."""
-    inputs = {}
-    for name in INPUT_NAMES:
-        inputs[name] = values.get(name, "")
-    return inputs
+def shown_run(run):
+    """The run a page shows inline, with the address its log is read from, or None."""
+    if run is None:
+        return None
+    return {"run": run, "log_url": url_for("console.job_log", job_id=run["id"])}
 
 
 @bp.route("/draft")
-def draft_home():
-    return redirect(url_for("draft.action_page", action="outline"))
+def draft_home():  # lint-style: ignore MD001
+    return redirect(url_for("draft.outline_page"))
 
 
-@bp.route("/draft/<action>")
-def action_page(action):
-    wanted_action(action)
-    return render_template(
-        "draft_action.html",
-        action=action,
-        info=drafting.ACTIONS[action],
-        sources=drafting.choices(drafting.ACTIONS[action]["reads"]),
-        reviews=drafting.choices(["review"]),
-        prefill=wanted_inputs(request.args),
-        papers=drafting.paper_choices(),
-        skeletons=drafting.skeletons(),
-        outputs=drafting.all_outputs(action),
-        missing=drafting.missing_for(action),
-    )
+@bp.route("/draft/<path:rest>")
+def old_page(rest):
+    return redirect(url_for("draft.outline_page"))
 
 
-@bp.route("/draft/<action>", methods=["POST"])
-def action_save(action):
-    wanted_action(action)
-    inputs = wanted_inputs(request.form)
-    if inputs["revise"]:
-        return redirect(url_for("draft.action_new", action=action, **inputs))
+# ---- Outline ----
+
+def outline_view():
+    """What the outline form on the Ask page shows."""
+    return {
+        "asked": request.args,
+        "sources": drafting.choices(drafting.IDEA_KINDS),
+        "notes_groups": drafting.notes_groups(),
+        "leaning_on": drafting.title_of(request.args["literature"]) if request.args.get("literature") else "",
+        "structure": drafting.structure_field(request.args),
+        "templates": drafting.templates(),
+        "run_models": models.run_model_fields("pepa-plan", request.args, only=["quality_model"]),
+        "uses": models.uses_words(["generation"]),
+        "outlines": drafting.choices(["outline"]),
+        "missing": models.missing_choice("pepa-plan", "generation"),
+    }
+
+
+@bp.route("/develop/outline")
+def outline_page():
+    return redirect(url_for("explore.ask_page", mode="template", kind="outline", literature=request.args.get("literature"), source=request.args.get("source")))
+
+
+@bp.route("/develop/outline", methods=["POST"])
+def outline_start():
     try:
-        inputs["source"] = drafting.keep_input(request.files.get("file"), request.form.get("pasted", ""), inputs["source"])
+        job = drafting.outline_job(request.form, request.files.get("file"))
+        environment = models.start_environment("pepa-plan", request.form)
+        drafting.start(job, environment, url_for("draft.read_page", key=job["key"]))
     except ValueError as error:
         flash(str(error))
-        return redirect(url_for("draft.action_page", action=action))
-    return redirect(url_for("draft.action_new", action=action, **inputs))
+        return redirect(url_for("draft.outline_page", literature=request.form.get("literature", ""), source=request.form.get("source", "")))
+    return redirect(url_for("draft.read_page", key=job["key"], started="develop/outline"))
 
 
-@bp.route("/draft/<action>/new")
-def action_new(action):
-    wanted_action(action)
-    inputs = wanted_inputs(request.args)
+@bp.route("/develop/outline/estimate", methods=["POST"])
+def outline_estimate():
+    return jsonify(drafting.outline_estimate(request.form, request.files.get("file")))
+
+
+# ---- Check a text ----
+
+def check_view():
+    """What the form for checking a draft on the Ask page shows."""
+    return {
+        "asked": request.args,
+        "sources": drafting.choices(drafting.CHECK_KINDS),
+        "fields": drafting.check_fields(request.args),
+        "argument_models": drafting.check_model_fields("argument", request.args),
+        "literature_models": drafting.check_model_fields("literature", request.args),
+        "uses": models.uses_words(["generation", "embedding"]),
+        "checks": drafting.earlier_checks(),
+        "missing": models.missing_choice("pepa-plan", "generation"),
+        "literature_missing": models.missing_step(True),
+    }
+
+
+@bp.route("/develop/check")
+def check_page():
+    return redirect(url_for("explore.ask_page", mode="template", kind="check", source=request.args.get("source")))
+
+
+@bp.route("/develop/check", methods=["POST"])
+def check_start():
     try:
-        environment = models.run_model_environment(drafting.ACTIONS[action]["app"], request.args)
-    except ValueError as error:
-        environment = None
-        estimate = {"no_reply": str(error)}
-    try:
-        if environment is not None:
-            estimate = drafting.action_estimate(action, inputs, environment)
+        plan = drafting.check_plan(request.form, request.files.get("file"))
+        drafting.start_check(plan, request.form, url_for("draft.read_page", key="check:" + plan["name"]))
     except ValueError as error:
         flash(str(error))
-        return redirect(url_for("draft.action_page", action=action))
-    return render_template(
-        "draft_new.html",
-        action=action,
-        info=drafting.ACTIONS[action],
-        inputs=inputs,
-        made_from=[drafting.title_of(key) for key in drafting.input_keys(action, inputs)],
-        papers=drafting.papers_label(inputs["papers"]),
-        estimate=estimate,
-        run_models=models.run_model_fields(drafting.ACTIONS[action]["app"], request.args),
-    )
+        return redirect(url_for("draft.check_page", source=request.form.get("source", "")))
+    return redirect(url_for("draft.read_page", key="check:" + plan["name"], started="develop/check"))
 
 
-@bp.route("/draft/<action>/new", methods=["POST"])
-def action_run(action):
-    wanted_action(action)
-    try:
-        name = drafting.start_action(action, wanted_inputs(request.form), models.run_model_environment(drafting.ACTIONS[action]["app"], request.form))
-    except ValueError as error:
-        flash(str(error))
-        return redirect(url_for("draft.action_page", action=action))
-    return redirect(url_for("draft.read_page", key=f"{action}:{name}"))
+@bp.route("/develop/check/estimate", methods=["POST"])
+def check_estimate():
+    return jsonify(drafting.check_estimate(request.form, request.files.get("file")))
 
 
-@bp.route("/draft/read")
+# ---- An output's own page ----
+
+def outline_next():
+    """What an outline's page offers beside it: changing it."""
+    return {
+        "change_models": models.run_model_fields("pepa-plan", request.args, only=["quality_model"]),
+        "change_missing": models.missing_choice("pepa-plan", "generation"),
+    }
+
+
+@bp.route("/develop/read")
 def read_page():
     key = request.args.get("key", "")
     kind, _, name = key.partition(":")
+    if kind == "check":
+        view = drafting.check_view(name)
+        if view is None:
+            abort(404)
+        for part in view["parts"]:
+            part["shown"] = shown_run(part["run"])
+        return render_template("develop_read.html", view=view, kind=kind, kind_label="Check", shown=None, next_runs=None)
     view = drafting.output_view(key)
-    running = None
-    if kind in drafting.ACTIONS:
-        running = drafting.running_output(kind, name)
-    if view is None and running is None:
+    run = None
+    if view is None and kind in drafting.READ_KINDS and drafting.KINDS[kind]["command"]:
+        run = jobs.shown_job_writing(drafting.KINDS[kind]["app"], drafting.KINDS[kind]["command"], name)
+    if view is None and run is None:
         abort(404)
-    shown = None
-    if running is not None and view is None:
-        shown = {"run": running, "log_url": url_for("console.job_log", job_id=running["id"])}
-    return render_template("draft_read.html", view=view, kind=kind, kind_label=drafting.KINDS.get(kind, {}).get("label", ""), shown=shown)
+    next_runs = None
+    if view is not None and kind == "outline":
+        next_runs = outline_next()
+    return render_template("develop_read.html", view=view, kind=kind, kind_label=drafting.KINDS[kind]["label"], shown=shown_run(run), next_runs=next_runs)
 
 
-@bp.route("/draft/word")
+@bp.route("/develop/revise", methods=["POST"])
+def revise_start():
+    try:
+        job = drafting.revise_job(request.form)
+        environment = models.start_environment("pepa-plan", request.form)
+        drafting.start(job, environment, url_for("draft.read_page", key=job["key"]))
+    except ValueError as error:
+        flash(str(error))
+        return redirect(url_for("draft.read_page", key=request.form.get("outline", "")))
+    return redirect(url_for("draft.read_page", key=job["key"]))
+
+
+@bp.route("/develop/revise/estimate", methods=["POST"])
+def revise_estimate():
+    return jsonify(drafting.revise_estimate(request.form))
+
+
+@bp.route("/develop/word")
 def word_download():
     key = request.args.get("key", "")
-    path = drafting.source_path(key)
-    if path is None:
+    text = drafting.reading_text(key)
+    if text is None:
         abort(404)
     title = drafting.title_of(key)
-    text = drafting.reading_text(key)
     data = word_export.word_bytes(title, text)
     file_name = secure_filename(title) or "text"
     return Response(data, mimetype=WORD_TYPE, headers={"Content-Disposition": f'attachment; filename="{file_name}.docx"'})
-
-
-@bp.route("/draft/structures")
-def structures_page():
-    return render_template("draft_structures.html", library=drafting.structure_library(), patterns_run=jobs.shown_job("pepa-plan", "abstract"))
-
-
-@bp.route("/draft/patterns")
-def patterns_new():
-    try:
-        environment = models.run_model_environment("pepa-plan", request.args) | options.asked_environment("pepa-plan", request.args)
-        estimate = drafting.patterns_estimate(environment)
-    except ValueError as error:
-        estimate = {"no_reply": str(error)}
-    return render_template(
-        "draft_patterns.html",
-        estimate=estimate,
-        run_models=models.run_model_fields("pepa-plan", request.args),
-        settings=options.asked_view("pepa-plan", request.args),
-    )
-
-
-@bp.route("/draft/patterns", methods=["POST"])
-def patterns_run():
-    try:
-        environment = models.run_model_environment("pepa-plan", request.form) | options.asked_environment("pepa-plan", request.form)
-        options.save_choices("pepa-plan", request.form)
-    except ValueError as error:
-        flash(str(error))
-        return redirect(url_for("draft.patterns_new", **request.form))
-    estimate = drafting.patterns_estimate(environment)
-    if "no_reply" in estimate:
-        flash(f"pepa-plan could not say what learning the structures costs. {estimate['no_reply']}")
-        return redirect(url_for("draft.structures_page"))
-    try:
-        drafting.start_patterns(estimate["dollars"], environment)
-    except ValueError as error:
-        flash(str(error))
-    return redirect(url_for("draft.structures_page"))

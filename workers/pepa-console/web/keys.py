@@ -1,5 +1,5 @@
-"""Keep API keys in one store outside the workspace and decide which key each app receives.
-Jobs get their assigned keys as environment variables; unassigned apps read their own file.
+"""Keep API keys in one store outside the project and decide which key each app receives.
+A stored key reaches every app that reads it unless another is chosen.
 """
 import json
 import os
@@ -131,6 +131,17 @@ def save_assignments(choices):
     save_store(store)
 
 
+def chosen_keys(app_name, store):
+    """The key name each variable of this app reads: the one chosen for the app, else the first key stored for that variable."""
+    chosen = {}
+    for name, stored in sorted(store["keys"].items()):
+        chosen.setdefault(stored["variable"], name)
+    chosen.update(store["assign"].get(app_name, {}))
+    app = get_app(app_name)
+    reads = app.keys if app is not None else ()
+    return {variable: name for variable, name in chosen.items() if variable in reads}
+
+
 def environment_for(app_name):
     """The environment variables a job of this app receives from the store.
 
@@ -138,7 +149,7 @@ def environment_for(app_name):
     """
     store = load_store()
     environment = {}
-    for variable, key_name in store["assign"].get(app_name, {}).items():
+    for variable, key_name in chosen_keys(app_name, store).items():
         stored = store["keys"].get(key_name)
         if stored is not None and not os.environ.get(variable):
             environment[variable] = stored["value"]
@@ -146,11 +157,11 @@ def environment_for(app_name):
 
 
 def sources_for(app_name):
-    """Where each key an app reads comes from: a stored key's name, or empty for its own file."""
-    chosen = load_store()["assign"].get(app_name, {})
+    """Where each key an app reads comes from: the console's own environment, a stored key's name, or neither, which leaves the app its own file."""
+    chosen = chosen_keys(app_name, load_store())
     rows = []
     for variable in get_app(app_name).keys:
-        rows.append({"variable": variable, "key": chosen.get(variable, "")})
+        rows.append({"variable": variable, "key": chosen.get(variable, ""), "environment": bool(os.environ.get(variable))})
     return rows
 
 
@@ -159,14 +170,14 @@ def page_view():
     store = load_store()
     stored_keys = []
     for name, stored in sorted(store["keys"].items()):
-        users = [app_name for app_name, chosen in store["assign"].items() if name in chosen.values()]
+        users = [app.name for app in APPS if name in chosen_keys(app.name, store).values()]
         stored_keys.append({"name": name, "variable": stored["variable"], "label": KEY_LABELS.get(stored["variable"], stored["variable"]), "used_by": users})
 
     apps = []
     for app in APPS:
         if not app.keys:
             continue
-        chosen = store["assign"].get(app.name, {})
+        chosen = chosen_keys(app.name, store)
         rows = []
         for variable in app.keys:
             options = [row["name"] for row in stored_keys if row["variable"] == variable]

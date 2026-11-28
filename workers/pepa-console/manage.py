@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Orchestrate the pepa-* child apps from one place. No arguments opens the web console;
-subcommands are the scriptable twin of what the console does.
+"""Orchestrate the pepa-* child apps from one place. No arguments opens the web console, --cli a terminal menu of every worker.
 """
 import argparse
 import json
@@ -68,15 +67,20 @@ def cmd_install() -> int:
     return 0
 
 
-def cmd_tui() -> int:
-    try:
-        import textual  # noqa: F401
-    except ImportError:
-        raise SystemExit("The terminal console needs Textual: pip install textual") from None
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise SystemExit("The terminal console needs a terminal.")
-    from console.app import run
-    run()
+def cmd_cli() -> int:
+    if not sys.stdin.isatty():
+        raise SystemExit(f"The menu of workers needs a terminal; run a worker's own command instead, see: {COMMAND} status")
+    from cli.workers_menu import show
+    return show()
+
+
+def cmd_environment(app_name: str) -> int:
+    """Print, as JSON, the variables the console gives a job of this app; each app's own command reads them."""
+    from registry import get_app
+    if get_app(app_name) is None:
+        raise SystemExit(f"unknown app: {app_name}, see: {COMMAND} status")
+    from runner import chosen_environment
+    print(json.dumps(chosen_environment(app_name)))
     return 0
 
 
@@ -89,6 +93,7 @@ def cmd_run(app: str, command: str, extra: list[str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog=COMMAND, description="Orchestrate the pepa-* child apps.")
+    parser.add_argument("--cli", action="store_true", help="Show every worker in one terminal menu and open the one you choose")
     sub = parser.add_subparsers(dest="command")
 
     r = sub.add_parser("run", help="Run a child command headlessly and stream its output")
@@ -100,15 +105,18 @@ def main() -> int:
     w.add_argument("--port", type=int, default=None, metavar="N", help="Port (default: 5190)")
     w.add_argument("--no-browser", action="store_true", help="Do not open a browser tab")
 
-    sub.add_parser("tui", help="Open the older terminal console (needs: pip install textual)")
     st = sub.add_parser("status", help="List apps and their commands")
     st.add_argument("--json", action="store_true", help="Print the apps and commands as one JSON line")
     cf = sub.add_parser("config", help="Show effective configuration")
     cf.add_argument("--json", action="store_true", help="Print the configuration as one JSON line")
     sub.add_parser("install", help="Check dependencies and discover apps")
+    en = sub.add_parser("environment", help="Print as JSON the folders, models, settings and keys chosen here for one app, keys included")
+    en.add_argument("app", help="Child app, e.g. pepa-sum")
 
     args = parser.parse_args()
 
+    if args.cli:
+        return cmd_cli()
     if args.command is None:
         from web.app import run as run_web
         run_web(None, open_browser=True)
@@ -117,8 +125,6 @@ def main() -> int:
         from web.app import run as run_web
         run_web(args.port, open_browser=not args.no_browser)
         return 0
-    if args.command == "tui":
-        return cmd_tui()
     if args.command == "status":
         return cmd_status(as_json=args.json)
     if args.command == "config":
@@ -127,6 +133,8 @@ def main() -> int:
         return cmd_install()
     if args.command == "run":
         return cmd_run(args.app, args.cmd, args.extra)
+    if args.command == "environment":
+        return cmd_environment(args.app)
     return 0
 
 

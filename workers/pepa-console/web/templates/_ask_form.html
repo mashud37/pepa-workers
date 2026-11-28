@@ -1,0 +1,77 @@
+{# The one Ask form. A new question: which papers, the question or points, what is read of each paper, More settings, the model, the cost, then Ask. In a chat: the next question first, the rest folded under it. #}
+{% import "_run_form.html" as run with context %}
+{% import "_paper_picker.html" as picker with context %}
+{% if ask.follow_up %}{% set keep_key = "ask-" ~ ask.follow_up %}{% elif ask.short %}{% set keep_key = "ask-" ~ ask.papers[0].stem if ask.papers else "ask-paper" %}{% else %}{% set keep_key = "ask" %}{% endif %}
+
+{% macro papers_read() %}
+  {% if ask.short %}
+  {% for paper in ask.papers %}<input type="hidden" name="stem" value="{{ paper.stem }}">{% endfor %}
+  {% elif ask.about == "papers" %}
+  {{ picker.field(ask, picked, url_for('explore.ask_page')) }}
+  {% elif ask.about == "list" %}
+  <input type="hidden" name="list" value="{{ ask.list_name }}">
+  {% if ask.list_name %}
+  <details class="paper-chips">
+    <summary>The {{ ask.list_papers | length }} papers in {{ ask.list_name }}; every one is read</summary>
+    <div class="check-row">{% for paper in ask.list_papers %}<span class="chip">{{ paper.name }}</span>{% endfor %}</div>
+  </details>
+  {% else %}
+  <p class="supporting">Choose a list above.</p>
+  {% endif %}
+  {% elif ask.about == "theme" %}
+  <input type="hidden" name="theme" value="{{ ask.theme }}">
+  {% if ask.theme_papers %}
+  <details class="paper-chips">
+    <summary>The {{ ask.theme_papers | length }} papers of this theme; every one is read</summary>
+    <div class="check-row">{% for paper in ask.theme_papers %}<span class="chip">{{ paper.name }}</span>{% endfor %}</div>
+  </details>
+  {% else %}
+  <p class="supporting">Choose a theme above.</p>
+  {% endif %}
+  {% elif ask.closest %}
+  <div class="fields">{% with field = ask.closest %}{% include "_setting.html" %}{% endwith %}</div>
+  {% endif %}
+{% endmacro %}
+
+{% include "_missing.html" %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
+<form class="run-form" id="ask-form" method="post" action="{{ url_for('explore.ask_start') }}" data-cost-url="{{ url_for('explore.ask_estimate') }}" data-busy="Asking…" data-forget-kept="{{ keep_key }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="answer_as" value="{{ ask.answer_as }}">
+  {% if ask.follow_up %}
+  <input type="hidden" name="conversation" value="{{ ask.follow_up }}">
+  {% else %}
+  <input type="hidden" name="about" value="{{ ask.about }}">
+  <input type="hidden" name="mode" value="{{ ask.mode }}">
+  <input type="hidden" name="kind" value="{{ ask.kind }}">
+  {% endif %}
+
+  {% if ask.follow_up %}
+  <label class="field wide"><span>Your next question</span>
+    <textarea name="question" rows="3" required data-keep="{{ keep_key }}">{{ ask.question }}</textarea>
+    <small class="hint">Ctrl+Enter asks.</small>
+  </label>
+  <details class="more-settings">
+    <summary>What is read of each paper, the answer's length and the model</summary>
+    <div class="fields">{{ run.fields(ask.main) }}{{ run.fields(ask.more) }}</div>
+    {{ run.uses(ask.uses) }}
+    <div class="run-models">{{ run.fields(ask.models) }}</div>
+  </details>
+  {% else %}
+  {{ papers_read() }}
+  {% if ask.answer_as == "answer" %}
+  <label class="field wide"><span>Your question</span>
+    <textarea name="question" rows="3" required data-keep="{{ keep_key }}">{{ ask.question }}</textarea>
+    <small class="hint">Ctrl+Enter asks.</small>
+  </label>
+  {% endif %}
+  {% if ask.main %}<div class="fields">{{ run.fields(ask.main) }}</div>{% endif %}
+  {{ run.more(ask.more, "How the answer is written: its length, citations and follow-up questions" if ask.answer_as == "answer" else "How papers are cited") }}
+  {{ run.uses(ask.uses) }}
+  <div class="run-models">{{ run.fields(ask.models) }}</div>
+  {% endif %}
+  {{ run.cost_line() }}
+  {{ run.run_button("Ask") }}
+</form>
+</div>
+

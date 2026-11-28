@@ -11,6 +11,8 @@ const CONFETTI_COLOURS = [
 const CONFETTI_PIECES = 18;
 const ONLY_PAGE_SIZE = 10;
 const TICKED_KEY = "pepa-ticked";
+const FOCUS_KEY = "pepa-focus-next";
+const STEPS_KEY = "pepa-run-steps";
 const PAGE_SIZE_KEY = "pepa-page-size";
 const PAGE_IMAGE_SIZES = {
   "": "200px",
@@ -18,6 +20,15 @@ const PAGE_IMAGE_SIZES = {
   large: "520px",
 };
 
+const STEP_WORDS = {
+  running: "running",
+  ok: "done",
+  failed: "failed",
+  cancelled: "stopped",
+  waiting: "waiting",
+  skipped: "skipped",
+  paused: "paused",
+};
 const THEME_NAMES = {
   system: "Theme: follows the system",
   light: "Theme: light",
@@ -29,12 +40,18 @@ const ADDRESS_GROUPS = {
 const MENU_STEPS = {
   ArrowDown: 1,
   ArrowUp: -1,
+  Home: "first",
+  End: "last",
 };
 const openedMenu = {menu: null, anchor: null, pick: null};
 const ITEM_PREFIX = "pepa-item: ";
 const STEP_HEADING = "── ";
 const KEPT_PREFIX = "pepa-kept:";
 const CONTINUE_NOTE = "This run did not finish. Continue runs the steps left for the same items; finished work is skipped.";
+const RUNS_POLL_MS = 2000;
+const COST_DELAY_MS = 500;
+const runsState = {rows: [], watching: false};
+const ITEM_NAMES = {};
 
 const AFTER_SEND = {
   run: showRun,
@@ -44,6 +61,21 @@ const AFTER_SEND = {
 
 document.addEventListener("submit", function (event) {
   const form = event.target;
+  if (event.submitter && event.submitter.hasAttribute("data-paper-find")) {
+    return;
+  }
+  const unticked = missingTick(form);
+  if (unticked) {
+    event.preventDefault();
+    showMessage(`${unticked.dataset.needOne}: tick at least one.`);
+    unticked.querySelector("input").focus();
+    return;
+  }
+  if (form.dataset.estimateUrl && costUnknown(form) && form.dataset.confirmed !== "yes") {
+    event.preventDefault();
+    askWithoutEstimate(form);
+    return;
+  }
   if (form.dataset.confirm && form.dataset.confirmed !== "yes") {
     event.preventDefault();
     askFirst(form);
@@ -52,10 +84,12 @@ document.addEventListener("submit", function (event) {
   form.dataset.confirmed = "";
   if (form.dataset.busy) {
     const button = form.querySelector("button.filled");
+    button.dataset.label = button.textContent;
     button.textContent = form.dataset.busy;
     button.disabled = true;
   }
-  if (form.hasAttribute("data-collect-ticked")) {
+  const oneRow = event.submitter && event.submitter.hasAttribute("formaction");
+  if (form.hasAttribute("data-collect-ticked") && form.dataset.skipCollect !== "yes" && !oneRow) {
     const onPage = [];
     for (const box of form.querySelectorAll('input[name="name"]:checked')) {
       onPage.push(box.value);
@@ -85,6 +119,16 @@ document.addEventListener("submit", function (event) {
   }
 });
 
+window.addEventListener("pageshow", function (event) {
+  if (!event.persisted) {
+    return;
+  }
+  for (const button of document.querySelectorAll("form[data-busy] button.filled")) {
+    button.disabled = false;
+    button.textContent = button.dataset.label || button.textContent;
+  }
+});
+
 document.addEventListener("click", function (event) {
   if (event.target.tagName === "DIALOG") {
     event.target.close();
@@ -92,7 +136,16 @@ document.addEventListener("click", function (event) {
   }
   const opener = event.target.closest("[data-open]");
   if (opener) {
-    document.getElementById(opener.dataset.open).showModal();
+    const dialog = document.getElementById(opener.dataset.open);
+    if (opener.dataset.open === "add-to-list") {
+      pickForList(opener);
+    }
+    const menu = opener.closest("details.row-menu");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+    openDialog(dialog);
   }
   const closer = event.target.closest("[data-close]");
   if (closer) {
@@ -112,8 +165,15 @@ document.addEventListener("click", function (event) {
   }
 });
 
+function openDialog(dialog) {
+  dialog.showModal();
+  for (const line of dialog.querySelectorAll("[data-status-url]")) {
+    loadStatus(line);
+  }
+}
+
 document.addEventListener("change", function (event) {
-  if (event.target.matches("[data-select-all]")) {
+  if (event.target.matches("[data-paper-list] [data-select-all]")) {
     for (const box of event.target.form.querySelectorAll('input[name="name"]')) {
       box.checked = event.target.checked;
       keepTick(box);
@@ -124,7 +184,10 @@ document.addEventListener("change", function (event) {
     showTickMatching();
   }
   if (event.target.matches("[data-submit-on-change]")) {
-    event.target.form.requestSubmit();
+    const changed = event.target;
+    const value = changed.matches("select") ? "" : changed.value;
+    sessionStorage.setItem(FOCUS_KEY, JSON.stringify({path: window.location.pathname, name: changed.name, value: value}));
+    changed.form.requestSubmit();
   }
   if (event.target.closest("[data-marker]")) {
     countMarks(event.target.closest("[data-marker]"));
@@ -142,6 +205,7 @@ const runDialog = document.getElementById("run-dialog");
 if (runDialog && runDialog.querySelector("[data-estimate-url]")) {
   const form = runDialog.querySelector("form");
   document.querySelector("[data-process-all]").addEventListener("click", function () {
+    restoreSteps(form);
     const count = ticked.size;
     form.querySelector("[data-which-ticked]").textContent = `Ticked (${count.toLocaleString()})`;
     form.querySelector('input[name="which"][value="ticked"]').disabled = count === 0;
@@ -162,12 +226,44 @@ if (runDialog && runDialog.querySelector("[data-estimate-url]")) {
       chooseItems(form, "list");
       return;
     }
-    if (event.target.name === "step" || event.target.name === "again pepa-sum" || event.target.name.startsWith("run_model|")) {
+    if (event.target.name === "step") {
+      saveSteps(form);
+    }
+    if (event.target.name === "step" || event.target.name === "source" || event.target.name.startsWith("again ") || event.target.name.startsWith("run_model|")) {
       loadEstimate(form);
       return;
     }
     showEstimates(form);
   });
+}
+
+function saveSteps(form) {
+  const chosen = [];
+  for (const box of form.querySelectorAll('input[name="step"]:checked')) {
+    chosen.push(box.value);
+  }
+  try {
+    localStorage.setItem(STEPS_KEY, JSON.stringify(chosen));
+  } catch (error) {
+    return;
+  }
+}
+
+function restoreSteps(form) {
+  let chosen = null;
+  try {
+    chosen = JSON.parse(localStorage.getItem(STEPS_KEY));
+  } catch (error) {
+    return;
+  }
+  if (!Array.isArray(chosen)) {
+    return;
+  }
+  for (const box of form.querySelectorAll('input[name="step"]')) {
+    if (!box.disabled) {
+      box.checked = chosen.includes(box.value);
+    }
+  }
 }
 
 const ticked = new Set(savedTicks());
@@ -263,10 +359,17 @@ function showTicked() {
   if (removeForm) {
     removeForm.dataset.confirm = count === 1 ? "Remove this PDF copy?" : `Remove ${count} PDF copies?`;
   }
-  for (const button of document.querySelectorAll("[data-paper-list] .bulk-bar button")) {
+  for (const button of document.querySelectorAll("[data-paper-list] .bulk-bar button:not([data-needs-ticks])")) {
     button.disabled = count === 0;
   }
+  const skip = document.querySelector(".bulk-menu");
+  if (skip) {
+    skip.open = false;
+    skip.toggleAttribute("data-off", count === 0);
+    skip.querySelector("summary").setAttribute("aria-disabled", count === 0 ? "true" : "false");
+  }
   document.querySelector("[data-process-label]").textContent = count ? `Process ${count} ticked` : "Process items";
+  showSelection(document.querySelector("[data-paper-list]"));
 }
 
 document.addEventListener("change", function (event) {
@@ -307,9 +410,8 @@ async function listNames(form) {
 
 async function chooseItems(form, which) {
   const error = form.querySelector("[data-which-error]");
-  const run = form.querySelector(".actions .filled");
   error.hidden = true;
-  run.disabled = false;
+  showRunAllowed(form);
   form.querySelector(`input[name="which"][value="${which}"]`).checked = true;
   let names = [];
   if (which === "ticked") {
@@ -321,7 +423,7 @@ async function chooseItems(form, which) {
     if (!found.names || found.names.length === 0) {
       error.textContent = found.names ? `No item in the list ${found.list} is in the Library.` : "The console did not answer, so the list could not be read. Try again.";
       error.hidden = false;
-      run.disabled = true;
+      showRunAllowed(form);
       setOnly(form, []);
       return;
     }
@@ -391,10 +493,10 @@ async function loadEstimate(form) {
     if (response.ok) {
       form.dataset.estimate = JSON.stringify(data);
     } else {
-      text = data.error;
+      text = `The cost could not be worked out: ${data.error}`;
     }
   } catch (error) {
-    text = "The cost could not be worked out.";
+    text = "The cost could not be worked out, because the console did not answer. Tick the step again to try once more.";
   }
   if (text) {
     for (const line of form.querySelectorAll("[data-estimate-line]")) {
@@ -405,7 +507,13 @@ async function loadEstimate(form) {
 }
 
 const ESTIMATE_WORDS = {
-  "pepa-sum": {line: "to summarise", ask: "summarise", done: "nothing to summarise: every item is done or skipped", first: "prepared"},
+  "pepa-sum summarize": {line: "to summarise", ask: "summarise", done: "nothing to summarise: every item is done or skipped", first: "prepared"},
+};
+
+const DESCRIBE_ESTIMATE = {
+  "pepa-sum summarize": describeSummarise,
+  "pepa-review index": describeWorded,
+  "pepa-review biblio": describeWorded,
 };
 
 function showEstimates(form) {
@@ -415,28 +523,29 @@ function showEstimates(form) {
   let total = 0;
   let priced = false;
   for (const box of form.querySelectorAll("[data-estimate-step]")) {
-    const app = box.dataset.estimateStep;
-    const options = form.querySelector(`[data-step-options="${app}"]`);
+    const step = box.dataset.estimateStep;
+    const options = form.querySelector(`[data-step-options="${step}"]`);
     if (!options) {
       continue;
     }
     options.hidden = !box.checked;
     options.querySelector("[data-limit]").value = "";
-    if (!box.checked || !data[app]) {
+    if (!box.checked || !data[step]) {
       continue;
     }
-    const shown = describeEstimate(app, data[app], options);
+    const shown = DESCRIBE_ESTIMATE[step](data[step], options);
     options.querySelector("[data-estimate-line]").textContent = shown.text;
-    if (shown.papers === 0) {
+    options.querySelector("[data-limit]").value = approveValue(shown.limit);
+    if (!shown.ask) {
       continue;
     }
     asks.push(shown.ask);
-    if (shown.limit !== null) {
-      options.querySelector("[data-limit]").value = (Math.ceil(shown.limit * 100) / 100).toFixed(2);
+    if (shown.cost !== null) {
       total += shown.cost;
       priced = true;
     }
   }
+  showRunAllowed(form);
   if (asks.length === 0) {
     return;
   }
@@ -446,11 +555,70 @@ function showEstimates(form) {
   form.dataset.confirmButton = "Run";
 }
 
-function describeEstimate(app, data, options) {
-  const words = ESTIMATE_WORDS[app];
+function stepIsFree(form, box) {
+  return box.value === "pepa-review biblio" && !form.querySelector('input[name="source"][value="paid_search"]:checked');
+}
+
+function costUnknown(form) {
+  if (form.dataset.estimate) {
+    return false;
+  }
+  for (const box of form.querySelectorAll("[data-estimate-step]:checked")) {
+    if (!stepIsFree(form, box)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function showRunAllowed(form) {
+  const listMissing = !form.querySelector("[data-which-error]").hidden;
+  form.querySelector(".actions .filled").disabled = listMissing;
+  const why = form.querySelector("[data-run-why]");
+  if (why) {
+    why.textContent = listMissing ? "Choose which items first." : "";
+  }
+}
+
+function unknownSteps(form) {
+  const labels = [];
+  for (const box of form.querySelectorAll("[data-estimate-step]:checked")) {
+    if (!stepIsFree(form, box)) {
+      labels.push(box.closest("label").querySelector(".grow").firstChild.textContent.trim());
+    }
+  }
+  return labels;
+}
+
+function askWithoutEstimate(form) {
+  const steps = unknownSteps(form).join(" and ");
+  document.getElementById("confirm-text").textContent = "Run without a cost estimate?";
+  document.getElementById("confirm-detail").textContent = `The cost of ${steps} is not worked out yet. It is billed to your key at whatever it comes to. You can also wait for the estimate.`;
+  document.getElementById("confirm-button").textContent = "Run without cost estimate";
+  document.getElementById("confirm-cancel").textContent = "Wait for the estimate";
+  confirmDialog.returnValue = "";
+  confirmDialog.onclose = function () {
+    document.getElementById("confirm-cancel").textContent = "Cancel";
+    if (confirmDialog.returnValue !== "ok") {
+      return;
+    }
+    for (const box of form.querySelectorAll("[data-estimate-step]:checked")) {
+      const options = form.querySelector(`[data-step-options="${box.dataset.estimateStep}"]`);
+      if (options && !stepIsFree(form, box)) {
+        options.querySelector("[data-limit]").value = "unknown";
+      }
+    }
+    form.dataset.confirmed = "yes";
+    form.requestSubmit();
+  };
+  confirmDialog.showModal();
+}
+
+function describeSummarise(data, options) {
+  const words = ESTIMATE_WORDS["pepa-sum summarize"];
   if (data.papers === 0) {
     const text = words.done.charAt(0).toUpperCase() + words.done.slice(1) + ".";
-    return {text: text, papers: 0, ask: "", cost: 0, limit: null};
+    return {text: text, ask: "", cost: 0, limit: 0};
   }
   const select = options.querySelector('select[name="PEPA_MODE"]');
   let mode = select ? select.value : "";
@@ -468,10 +636,14 @@ function describeEstimate(app, data, options) {
   text += `, ${roughTime(data.seconds[mode])}`;
   const limit = data.cost[mode];
   if (limit === null || limit === undefined) {
-    return {text: text + "; the price of this model is not known here.", papers: data.papers, ask: `${words.ask} ${count}`, cost: 0, limit: null};
+    return {text: text + "; the price of this model is not known here.", ask: `${words.ask} ${count}`, cost: null, limit: null};
   }
   text += `, about $${limit.toFixed(2)} at list price`;
-  return {text: text + ".", papers: data.papers, ask: `${words.ask} ${count}`, cost: limit, limit: limit};
+  return {text: text + ".", ask: `${words.ask} ${count}`, cost: limit, limit: limit};
+}
+
+function describeWorded(data) {
+  return {text: data.words, ask: data.ask, cost: data.dollars, limit: data.limit};
 }
 
 function roughTime(seconds) {
@@ -495,10 +667,10 @@ function countMarks(form) {
   form.querySelector("[data-marker-count]").textContent = text;
 }
 
-function leaveOutRange(form, box, shift) {
-  const boxes = Array.from(form.querySelectorAll('input[name="skip"]'));
-  const last = form.dataset.lastSkip;
-  form.dataset.lastSkip = boxes.indexOf(box);
+function tickRange(container, box, shift, selector) {
+  const boxes = Array.from(container.querySelectorAll(selector));
+  const last = container.dataset.lastTicked;
+  container.dataset.lastTicked = boxes.indexOf(box);
   if (!shift || last === undefined) {
     return [box];
   }
@@ -561,7 +733,7 @@ if (marker) {
   });
   marker.addEventListener("click", function (event) {
     if (event.target.matches('input[name="skip"]')) {
-      for (const box of leaveOutRange(marker, event.target, event.shiftKey)) {
+      for (const box of tickRange(marker, event.target, event.shiftKey, 'input[name="skip"]')) {
         showKind(marker, box);
       }
       countMarks(marker);
@@ -570,7 +742,9 @@ if (marker) {
     if (zoom) {
       event.preventDefault();
       const dialog = document.getElementById("zoom");
-      dialog.querySelector("[data-zoom-image]").src = zoom.dataset.zoom;
+      const image = dialog.querySelector("[data-zoom-image]");
+      image.src = zoom.dataset.zoom;
+      image.alt = "Page " + zoom.dataset.page;
       dialog.showModal();
     }
   });
@@ -593,10 +767,20 @@ async function copyOneByOne(input, files) {
     body.append(input.name, file);
     body.append("file_number", index + 1);
     body.append("file_count", files.length);
-    const reply = await fetch(form.action, {method: "POST", body: body});
+    let reply;
+    try {
+      reply = await fetch(form.action, {method: "POST", body: body});
+    } catch (error) {
+      reply = {ok: false, status: 0};
+    }
     if (!reply.ok) {
-      count.textContent = `Stopped at ${index + 1} of ${files.length}: the console refused this file (${reply.status}).`;
+      let reason = `the console refused this file (${reply.status})`;
+      if (reply.status === 0) {
+        reason = "the console did not answer";
+      }
+      count.textContent = `Stopped at ${index + 1} of ${files.length}: ${reason}.`;
       input.disabled = false;
+      input.value = "";
       return;
     }
   }
@@ -615,7 +799,7 @@ if (runDialog && runDialog.dataset.openStep) {
     box.checked = !box.disabled && box.value === runDialog.dataset.openStep;
   }
   chooseItems(form, "all");
-  runDialog.showModal();
+  openDialog(runDialog);
 }
 
 // ---- Library filters ----
@@ -627,11 +811,6 @@ document.addEventListener("click", function (event) {
     form.elements.from.value = bar.dataset.yearFrom;
     form.elements.to.value = bar.dataset.yearTo;
     form.requestSubmit();
-  }
-  for (const menu of document.querySelectorAll("details.row-menu[open]")) {
-    if (!menu.contains(event.target)) {
-      menu.open = false;
-    }
   }
 });
 
@@ -687,11 +866,11 @@ if (dropInput) {
     form.querySelector("[data-which-new]").hidden = false;
     form.querySelector("[data-which-new-count]").textContent = `Just added (${waiting.length.toLocaleString()})`;
     chooseItems(form, "new");
-    const summarise = form.querySelector('[data-estimate-step="pepa-sum"]');
+    const summarise = form.querySelector('[data-estimate-step="pepa-sum summarize"]');
     if (summarise && !summarise.disabled) {
       summarise.checked = true;
     }
-    runDialog.showModal();
+    openDialog(runDialog);
     loadEstimate(form);
   }
 }
@@ -700,21 +879,20 @@ for (const panel of document.querySelectorAll(".run")) {
   followRun(panel);
 }
 
-const runWindow = document.querySelector(".run-window");
-if (runWindow) {
-  const runPill = document.querySelector("[data-run-show]");
-  runWindow.addEventListener("close", function () {
-    runPill.hidden = runWindow.querySelector(".run") === null;
-  });
-  runPill.addEventListener("click", function () {
-    runPill.hidden = true;
-    runWindow.showModal();
-  });
-  if (runWindow.hasAttribute("data-open-on-load")) {
-    runWindow.showModal();
-  } else {
-    runPill.hidden = runWindow.querySelector(".run") === null;
-  }
+showRunChip(JSON.parse(document.getElementById("runs-now").textContent));
+watchRuns();
+const runWindow = document.getElementById("run-window");
+document.querySelector("[data-run-show]").addEventListener("click", openFromChip);
+runWindow.querySelector("[data-run-list]").addEventListener("click", showRunList);
+runWindow.addEventListener("close", function () {
+  runWindow.querySelector("#run-window-panel").replaceChildren();
+});
+if (runWindow.hasAttribute("data-open-on-load")) {
+  openRunPanel(runWindow.dataset.openPanel);
+}
+
+for (const form of document.querySelectorAll("form[data-cost-url]")) {
+  loadCost(form);
 }
 
 for (const dialog of document.querySelectorAll("dialog.dialog[data-open-on-load]:not(.run-window)")) {
@@ -756,6 +934,8 @@ function askFirst(form) {
 }
 
 async function sendForm(form) {
+  const button = form.querySelector('button:not([type="button"])');
+  button.disabled = true;
   let data;
   try {
     const response = await fetch(form.action, {
@@ -765,31 +945,36 @@ async function sendForm(form) {
     });
     data = await response.json();
   } catch (error) {
-    showMessage("The console did not accept that. Reload the page and try again.");
-    return;
+    data = {error: "The console did not accept that. Reload the page and try again."};
   }
   if (data.error) {
     showMessage(data.error);
-    return;
+  } else {
+    AFTER_SEND[form.dataset.fetch](form, data);
   }
-  AFTER_SEND[form.dataset.fetch](form, data);
+  button.disabled = false;
+  if (form.dataset.estimateUrl) {
+    showRunAllowed(form);
+  }
 }
 
 function showRun(form, data) {
   const slot = document.getElementById(form.dataset.slot);
+  const holder = slot.closest("dialog");
   const dialog = form.closest("dialog");
-  if (dialog && dialog !== slot) {
+  if (dialog && dialog !== holder) {
     dialog.close();
   }
   slot.innerHTML = data.panel;
   if (form.querySelector('[data-only-names] input[name="only"]')) {
     clearTicks();
   }
-  if (slot.tagName === "DIALOG" && !slot.open) {
-    document.querySelector("[data-run-show]").hidden = true;
-    slot.showModal();
+  if (holder && !holder.open) {
+    holder.querySelector("[data-run-rows]").hidden = true;
+    holder.showModal();
   }
   followRun(slot.querySelector(".run"));
+  refreshRuns();
 }
 
 function clearAnswer(form) {
@@ -798,7 +983,7 @@ function clearAnswer(form) {
 }
 
 function handlePickClick(event) {
-  const opener = event.target.closest("[data-pick]");
+  const opener = event.target.closest("[data-pick-folder]");
   if (opener) {
     openPicker(opener);
     return;
@@ -873,12 +1058,12 @@ function closeRun(panel) {
   fetch(panel.querySelector("[data-run-close]").dataset.runClose, {method: "POST", body: body}).catch(function () {
     showMessage("The console did not answer, so this run may show again after a reload.");
   });
-  const runWindow = panel.closest(".run-window");
+  const holder = panel.closest(".run-window");
   panel.remove();
-  if (runWindow) {
-    runWindow.close();
-    document.querySelector("[data-run-show]").hidden = true;
+  if (holder) {
+    holder.close();
   }
+  refreshRuns();
 }
 
 function showMessage(text) {
@@ -888,9 +1073,21 @@ function showMessage(text) {
   }
   const bar = document.createElement("div");
   bar.className = "snackbar";
-  bar.setAttribute("role", "status");
-  bar.textContent = text;
-  document.body.append(bar);
+  const words = document.createElement("span");
+  words.textContent = text;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "text";
+  close.dataset.dismiss = "";
+  close.textContent = "Close";
+  bar.append(words, close);
+  const openDialogs = document.querySelectorAll("dialog[open]");
+  const holder = openDialogs.length ? openDialogs[openDialogs.length - 1] : document.body;
+  holder.append(bar);
+  const announce = document.querySelector("[data-announce]");
+  if (announce) {
+    announce.textContent = text;
+  }
 }
 
 function wait(milliseconds) {
@@ -902,20 +1099,31 @@ function wait(milliseconds) {
 async function followRun(panel) {
   const log = panel.querySelector("[data-lines]");
   const pending = panel.querySelector("[data-pending]");
+  const runHide = panel.querySelector("[data-run-hide]");
+  runHide.hidden = runHide.hidden || !panel.closest("dialog");
   let next = 0;
   while (panel.isConnected) {
     let data;
+    let stopped = "";
     try {
       const response = await fetch(panel.dataset.log + "?after=" + next);
-      data = await response.json();
+      if (response.ok) {
+        data = await response.json();
+      } else {
+        stopped = "This run is no longer known";
+      }
     } catch (error) {
+      stopped = "Console stopped";
+    }
+    if (stopped) {
       const status = panel.querySelector("[data-status]");
-      status.textContent = "Console stopped";
+      status.textContent = stopped;
       status.className = "status status-failed";
       return;
     }
 
     const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+    Object.assign(ITEM_NAMES, data.names || {});
     const shown = takeItemEvents(panel, data.lines);
     if (next === 0) {
       markPace(panel);
@@ -1019,6 +1227,7 @@ function showItem(panel, state, name, detail) {
     box.dataset.markFinished = 0;
     box.dataset.finished = 0;
     box.dataset.failed = 0;
+    box.dataset.sent = 0;
     running.replaceChildren();
     finished.replaceChildren();
     countItems(box);
@@ -1034,9 +1243,9 @@ function showItem(panel, state, name, detail) {
   if (!row) {
     row = document.createElement("li");
     row.dataset.name = name;
-    row.title = name;
     row.innerHTML = '<span class="item-icon" aria-hidden="true"></span><span class="item-name"></span><span class="item-detail"></span>';
-    row.querySelector(".item-name").textContent = name;
+    row.title = ITEM_NAMES[name] || name;
+    row.querySelector(".item-name").textContent = ITEM_NAMES[name] || name;
   }
   row.className = "item item-" + (state === "start" ? "running" : state);
   if (state === "start") {
@@ -1046,6 +1255,11 @@ function showItem(panel, state, name, detail) {
   row.querySelector(".item-detail").textContent = detail;
   addReadLink(panel, row, state, name);
   finished.prepend(row);
+  if (state === "sent") {
+    box.dataset.sent = Number(box.dataset.sent || 0) + 1;
+    countItems(box);
+    return;
+  }
   box.dataset.finished = Number(box.dataset.finished) + 1;
   if (state === "failed") {
     box.dataset.failed = Number(box.dataset.failed) + 1;
@@ -1078,6 +1292,10 @@ function countItems(box) {
   if (failed > 0) {
     text += ` · ${failed} failed`;
   }
+  const sent = Number(box.dataset.sent || 0);
+  if (sent > 0) {
+    text += ` · ${sent} sent in a batch, waiting for the answers`;
+  }
   const sinceMark = finished - Number(box.dataset.markFinished || 0);
   if (box.dataset.markTime && sinceMark > 0 && finished < total) {
     const perItem = (Date.now() - Number(box.dataset.markTime)) / 1000 / sinceMark;
@@ -1097,7 +1315,9 @@ function showState(panel, data) {
   if (data.status === "failed" && data.exit_code !== null) {
     statusText += " · exit " + data.exit_code;
   }
-  status.textContent = statusText;
+  if (status.textContent !== statusText) {
+    status.textContent = statusText;
+  }
   const before = panel.dataset.last;
   panel.dataset.last = data.status;
   status.className = "status status-" + data.status;
@@ -1143,8 +1363,11 @@ function showState(panel, data) {
     stop.action = data.cancel_url;
   }
   panel.querySelector("[data-run-close]").hidden = data.status === "running";
+  panel.querySelector("[data-run-hide]").hidden = data.status !== "running" || !panel.closest("dialog");
   showAsk(panel, data);
-  showPill(panel, data);
+  if (before === "running" && data.status !== "running") {
+    refreshRuns();
+  }
   if (data.status === "cancelled" && before === "running" && !panel.closest(".run-page")) {
     closeRun(panel);
     showMessage("Stopped. Finished work is kept and skipped next time.");
@@ -1174,6 +1397,12 @@ function showState(panel, data) {
   }
   badge.textContent = data.running;
   badge.hidden = data.running === 0;
+  const jobsLink = badge.closest("a");
+  if (data.running > 0) {
+    jobsLink.setAttribute("aria-label", "Jobs, " + data.running + " running");
+  } else {
+    jobsLink.setAttribute("aria-label", "Jobs");
+  }
 }
 
 function showAsk(panel, data) {
@@ -1188,26 +1417,14 @@ function showAsk(panel, data) {
   ask.querySelector("[data-ask-button]").textContent = paused ? "Approve and continue" : "Continue";
 }
 
-function showPill(panel, data) {
-  const pill = document.querySelector("[data-run-show]");
-  if (!pill || !panel.closest(".run-window")) {
-    return;
-  }
-  const box = panel.querySelector("[data-items]");
-  let text = `Library run · ${data.label}`;
-  if (data.status === "running" && !box.hidden && box.dataset.stepLabel === panel.dataset.heading) {
-    text += " · " + box.querySelector("[data-items-count]").textContent;
-  } else if (data.status === "running" && panel.dataset.heading) {
-    text += " · " + panel.dataset.heading;
-  }
-  pill.querySelector("[data-pill-text]").textContent = text;
-  pill.querySelector("[data-pill-dot]").className = "dot dot-" + data.status;
-}
-
 function showDot(dot, stepStatus) {
   const before = dot.dataset.status;
   dot.dataset.status = stepStatus;
   dot.className = "dot dot-" + stepStatus;
+  const word = dot.parentElement.querySelector("[data-step-word]");
+  if (word) {
+    word.textContent = ` (${STEP_WORDS[stepStatus] || stepStatus})`;
+  }
   if (before && before !== stepStatus) {
     popOnce(dot);
   }
@@ -1281,44 +1498,535 @@ async function keepRegionFresh(region) {
     if (!fresh) {
       return;
     }
-    region.dataset.refreshed = "yes";
-    region.innerHTML = fresh.innerHTML;
+    if (region.innerHTML !== fresh.innerHTML) {
+      replaceKeepingFocus(region, fresh);
+    }
     delay = Number(fresh.dataset.live || 0);
   }
 }
 
-
-// ---- A run's cost after a change of model or setting ----
-
-document.addEventListener("change", function (event) {
-  const field = event.target;
-  if (!field.name || !field.closest(".run-models, .run-settings") || field.closest("#run-dialog")) {
+function replaceKeepingFocus(region, fresh) {
+  const focused = document.activeElement;
+  let focusedLink = "";
+  if (region.contains(focused) && focused.hasAttribute("href")) {
+    focusedLink = focused.getAttribute("href");
+  }
+  region.innerHTML = fresh.innerHTML;
+  if (!focusedLink) {
     return;
   }
-  refreshCost(field.form);
+  const same = region.querySelector(`[href="${CSS.escape(focusedLink)}"]`);
+  if (same) {
+    same.focus();
+  }
+}
+
+
+// ---- A run form's cost and size line ----
+
+document.addEventListener("input", costSoon);
+document.addEventListener("change", costSoon);
+
+function costSoon(event) {
+  const form = event.target.form;
+  if (!form || !form.dataset.costUrl) {
+    return;
+  }
+  window.clearTimeout(Number(form.dataset.costTimer || 0));
+  form.querySelector("[data-approve]").value = "";
+  form.dataset.costTimer = window.setTimeout(function () { loadCost(form); }, COST_DELAY_MS);
+}
+
+function approveValue(dollars) {
+  if (dollars === null) {
+    return "unknown";
+  }
+  return (Math.ceil(dollars * 100) / 100).toFixed(2);
+}
+
+async function loadCost(form) {
+  const line = form.querySelector("[data-cost]");
+  const approve = form.querySelector("[data-approve]");
+  approve.value = "";
+  line.textContent = "Working out the size and cost…";
+  line.classList.remove("warn");
+  const asked = String(Number(form.dataset.costAsked || 0) + 1);
+  form.dataset.costAsked = asked;
+  let data;
+  try {
+    const response = await fetch(form.dataset.costUrl, {method: "POST", body: new FormData(form)});
+    data = await response.json();
+  } catch (error) {
+    data = {words: "The console did not answer, so the size and cost are not known. Reload the page to try again."};
+  }
+  if (form.dataset.costAsked !== asked) {
+    return;
+  }
+  line.textContent = data.words;
+  line.classList.toggle("warn", Boolean(data.warn));
+  if ("dollars" in data) {
+    approve.value = approveValue(data.dollars);
+  }
+}
+
+
+// ---- Every run, from every page: the run chip and the run window ----
+
+function runsUrl() {
+  return document.getElementById("runs-now").dataset.runsUrl;
+}
+
+function consoleToken() {
+  return document.getElementById("runs-now").dataset.token;
+}
+
+function runningRows(rows) {
+  const running = [];
+  for (const row of rows) {
+    if (row.status === "running") {
+      running.push(row);
+    }
+  }
+  return running;
+}
+
+function chipWords(row) {
+  return `${row.label} · ${row.count || row.now || row.status_label}`;
+}
+
+function showRunChip(rows) {
+  runsState.rows = rows;
+  const pill = document.querySelector("[data-run-show]");
+  const running = runningRows(rows);
+  pill.hidden = rows.length === 0;
+  if (rows.length === 0) {
+    return;
+  }
+  let text = `${running.length} running`;
+  let status = "running";
+  if (running.length === 1) {
+    text = chipWords(running[0]);
+  }
+  if (running.length === 0) {
+    status = rows[0].status;
+    const ended = rows[0].status === "ok" ? "Finished" : rows[0].status_label;
+    text = `${ended}: ${rows[0].label}`;
+    if (rows.length === 1 && rows[0].result_url && rows[0].status === "ok") {
+      text += " · open the result";
+    } else if (rows.length > 1) {
+      text += ` and ${rows.length - 1} more`;
+    }
+  }
+  pill.querySelector("[data-pill-text]").textContent = text;
+  pill.querySelector("[data-pill-dot]").className = "dot dot-" + status;
+  const list = document.querySelector("[data-run-rows]");
+  if (!list.hidden) {
+    fillRunList(list, rows);
+  }
+}
+
+async function refreshRuns() {
+  try {
+    const response = await fetch(runsUrl());
+    const data = await response.json();
+    showRunChip(data.runs);
+  } catch (error) {
+    showMessage("Runs stopped updating. Reload the page to see them.");
+    return;
+  }
+  watchRuns();
+}
+
+async function watchRuns() {
+  if (runsState.watching) {
+    return;
+  }
+  runsState.watching = true;
+  while (runningRows(runsState.rows).length > 0) {
+    await wait(RUNS_POLL_MS);
+    try {
+      const response = await fetch(runsUrl());
+      const data = await response.json();
+      showRunChip(data.runs);
+      document.body.classList.toggle("busy", data.running > 0);
+    } catch (error) {
+      showMessage("Runs stopped updating. Reload the page to see them.");
+      break;
+    }
+  }
+  runsState.watching = false;
+}
+
+function openFromChip() {
+  const rows = runsState.rows;
+  const running = runningRows(rows);
+  if (running.length === 1 && rows.length === 1) {
+    openRunPanel(running[0].panel_url);
+    return;
+  }
+  if (running.length === 0 && rows.length === 1 && rows[0].result_url && rows[0].status === "ok") {
+    dismissRun(rows[0]);
+    window.location.href = rows[0].result_url;
+    return;
+  }
+  showRunList();
+}
+
+async function openRunPanel(address) {
+  let data;
+  try {
+    const response = await fetch(address);
+    data = await response.json();
+  } catch (error) {
+    showMessage("The console did not answer, so the run cannot be shown. Reload the page and try again.");
+    return;
+  }
+  const slot = runWindow.querySelector("#run-window-panel");
+  slot.innerHTML = data.panel;
+  runWindow.querySelector("[data-run-rows]").hidden = true;
+  runWindow.querySelector("[data-run-list]").hidden = runsState.rows.length < 2;
+  if (!runWindow.open) {
+    runWindow.showModal();
+  }
+  followRun(slot.querySelector(".run"));
+}
+
+function showRunList() {
+  const list = runWindow.querySelector("[data-run-rows]");
+  runWindow.querySelector("#run-window-panel").replaceChildren();
+  runWindow.querySelector("[data-run-list]").hidden = true;
+  list.hidden = false;
+  fillRunList(list, runsState.rows);
+  if (!runWindow.open) {
+    runWindow.showModal();
+  }
+}
+
+function fillRunList(list, rows) {
+  list.replaceChildren();
+  if (rows.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "supporting";
+    empty.textContent = "Nothing is running.";
+    list.append(empty);
+  }
+  for (const row of rows) {
+    list.append(runListRow(row));
+  }
+}
+
+function runListRow(row) {
+  const item = document.createElement("li");
+  item.className = "run-row";
+  item.innerHTML = '<span class="dot"></span><span class="run-row-text"><span class="run-row-label"></span><span class="meta"></span></span><span class="run-row-actions"></span>';
+  item.querySelector(".dot").className = "dot dot-" + row.status;
+  item.querySelector(".run-row-label").textContent = row.label;
+  item.querySelector(".meta").textContent = [row.status_label, row.count, row.now].filter(Boolean).join(" · ");
+  const actions = item.querySelector(".run-row-actions");
+  const show = document.createElement("button");
+  show.type = "button";
+  show.className = "text";
+  show.textContent = "Show progress";
+  show.addEventListener("click", function () { openRunPanel(row.panel_url); });
+  actions.append(show);
+  if (row.result_url && row.status === "ok") {
+    const open = document.createElement("a");
+    open.className = "button tonal";
+    open.href = row.result_url;
+    open.textContent = "Open the result";
+    actions.append(open);
+  }
+  if (row.status !== "running") {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "text";
+    close.textContent = "Close";
+    close.addEventListener("click", function () { dismissRun(row); });
+    actions.append(close);
+  }
+  return item;
+}
+
+async function dismissRun(row) {
+  const body = new FormData();
+  body.append("token", consoleToken());
+  try {
+    await fetch(row.close_url, {method: "POST", body: body});
+  } catch (error) {
+    showMessage("The console did not answer, so this run may show again after a reload.");
+    return;
+  }
+  refreshRuns();
+}
+
+
+// ---- Ticking papers: one behaviour for every list with tick boxes ----
+
+function pickSelector(container) {
+  return container.matches("[data-paper-list]") ? 'input[name="name"]' : "[data-pick]";
+}
+
+function tickedIn(container) {
+  if (container.matches("[data-paper-list]")) {
+    return tickedNames();
+  }
+  const values = [];
+  for (const box of container.querySelectorAll("[data-pick]:checked")) {
+    values.push(box.value);
+  }
+  return values;
+}
+
+function showSelection(container) {
+  const selector = pickSelector(container);
+  const boxes = container.querySelectorAll(selector);
+  const onPage = container.querySelectorAll(selector + ":checked").length;
+  const all = container.querySelector("[data-select-all]");
+  if (all) {
+    all.checked = boxes.length > 0 && onPage === boxes.length;
+    all.indeterminate = onPage > 0 && onPage < boxes.length;
+  }
+  const count = tickedIn(container).length;
+  if (!container.matches("[data-paper-list]")) {
+    container.querySelector("[data-ticked-count]").textContent = `${count.toLocaleString()} ticked`;
+  }
+  for (const button of container.querySelectorAll("[data-needs-ticks]")) {
+    button.disabled = button.dataset.needsTicks === "one" ? count !== 1 : count === 0;
+  }
+}
+
+document.addEventListener("click", function (event) {
+  const box = event.target.closest('[data-pick], [data-paper-list] input[name="name"]');
+  if (!box) {
+    return;
+  }
+  const container = box.closest("[data-select], [data-paper-list]");
+  for (const other of tickRange(container, box, event.shiftKey, pickSelector(container))) {
+    if (other !== box) {
+      other.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+  }
+  showSelection(container);
 });
 
-async function refreshCost(form) {
-  const cost = document.querySelector("[data-cost]");
-  if (!cost) {
+document.addEventListener("change", function (event) {
+  if (!event.target.matches("[data-select] [data-select-all]")) {
     return;
   }
-  const address = new URL(window.location.href);
-  for (const field of form.querySelectorAll(".run-models [name], .run-settings [name]")) {
-    address.searchParams.set(field.name, field.value);
+  const container = event.target.closest("[data-select]");
+  for (const box of container.querySelectorAll("[data-pick]")) {
+    box.checked = event.target.checked;
   }
-  cost.textContent = "Working out the cost…";
+  showSelection(container);
+});
+
+for (const container of document.querySelectorAll("[data-select]")) {
+  showSelection(container);
+}
+
+document.addEventListener("click", function (event) {
+  const button = event.target.closest("[data-ticked-to]");
+  if (!button) {
+    return;
+  }
+  const container = button.closest("[data-select], [data-paper-list]");
+  const address = new URL(button.dataset.tickedTo, window.location.href);
+  for (const value of tickedIn(container)) {
+    const stem = value.toLowerCase().endsWith(".pdf") ? value.slice(0, -".pdf".length) : value;
+    address.searchParams.append("stem", stem);
+  }
+  window.location.href = address.href;
+});
+
+document.addEventListener("click", function (event) {
+  const button = event.target.closest("[data-ticked-post]");
+  if (!button) {
+    return;
+  }
+  const container = button.closest("[data-select], [data-paper-list]");
+  const form = document.getElementById(button.dataset.tickedPost);
+  for (const old of form.querySelectorAll('input[name="stem"]')) {
+    old.remove();
+  }
+  for (const value of tickedIn(container)) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "stem";
+    input.value = value.toLowerCase().endsWith(".pdf") ? value.slice(0, -".pdf".length) : value;
+    form.appendChild(input);
+  }
+  form.requestSubmit();
+});
+
+function pickForList(opener) {
+  const form = document.getElementById("add-to-list-form");
+  if (!form) {
+    return;
+  }
+  form.dataset.skipCollect = "";
+  let stems = null;
+  if (opener.dataset.onlyStem) {
+    stems = [opener.dataset.onlyStem];
+    form.dataset.skipCollect = "yes";
+  } else if (opener.closest("[data-select]")) {
+    stems = tickedIn(opener.closest("[data-select]"));
+  } else if (opener.closest("[data-paper-list]")) {
+    stems = [];
+  }
+  for (const old of form.querySelectorAll('input[name="stem"]:not([data-page-stem])')) {
+    old.remove();
+  }
+  for (const pageStem of form.querySelectorAll("[data-page-stem]")) {
+    pageStem.disabled = stems !== null;
+  }
+  if (stems === null) {
+    return;
+  }
+  for (const stem of stems) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "stem";
+    input.value = stem;
+    form.append(input);
+  }
+}
+
+
+// ---- Models page: the models a provider offers, as tick boxes ----
+
+document.addEventListener("click", function (event) {
+  const button = event.target.closest("[data-offer-list]");
+  if (button) {
+    showOffers(button);
+  }
+});
+
+async function showOffers(button) {
+  const card = button.closest("[data-offer-card]");
+  const form = new FormData();
+  form.append("token", consoleToken());
+  form.append("app", "");
+  form.append("route", card.dataset.route);
+  const address = card.querySelector("[data-address]");
+  form.append("base_url", address ? address.value : "");
+  const keyField = card.querySelector("[data-model-key]");
+  form.append("key", keyField ? keyField.value : "");
+  const label = button.textContent;
+  button.textContent = "Looking…";
+  button.disabled = true;
+  let data;
   try {
-    const response = await fetch(address.href);
-    const page = new DOMParser().parseFromString(await response.text(), "text/html");
-    const fresh = page.querySelector("[data-cost]");
-    cost.textContent = fresh ? fresh.textContent : "The cost could not be worked out for this model.";
-    const freshButton = page.querySelector(".form-actions button.filled");
-    form.querySelector(".form-actions button.filled").disabled = !freshButton || freshButton.disabled;
-    history.replaceState(history.state, "", address.href);
+    const response = await fetch(button.dataset.listUrl, {method: "POST", body: form});
+    data = await response.json();
   } catch (error) {
-    cost.textContent = "The console did not answer, so the cost for this model is not known.";
+    data = {error: "The console did not answer. Reload the page and try again."};
   }
+  button.textContent = label;
+  button.disabled = false;
+  if (data.error) {
+    showMessage(data.error);
+    return;
+  }
+  const box = card.querySelector("[data-offer-box]");
+  for (const name of data.models) {
+    const value = `${card.dataset.route}|${name}`;
+    if (box.querySelector(`input[value="${CSS.escape(value)}"]`)) {
+      continue;
+    }
+    const row = document.createElement("label");
+    row.className = "check";
+    row.innerHTML = '<input type="checkbox" name="offer"><span class="grow"></span>';
+    row.querySelector("input").value = value;
+    row.querySelector("span").textContent = name;
+    box.append(row);
+  }
+  showMessage(`${data.models.length.toLocaleString()} models listed. Tick the ones to offer, then Save.`);
+}
+
+
+// ---- Small shared behaviours of forms ----
+
+document.addEventListener("click", function (event) {
+  for (const menu of document.querySelectorAll("details.row-menu[open]")) {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  }
+});
+
+document.addEventListener("keydown", function (event) {
+  const menu = event.target.closest("details.row-menu[open]");
+  if (event.key === "Escape" && menu) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  }
+});
+
+document.addEventListener("click", function (event) {
+  const mover = event.target.closest("[data-move]");
+  if (!mover) {
+    return;
+  }
+  const row = mover.closest("li");
+  if (mover.dataset.move === "-1" && row.previousElementSibling) {
+    row.previousElementSibling.before(row);
+  }
+  if (mover.dataset.move === "1" && row.nextElementSibling) {
+    row.nextElementSibling.after(row);
+  }
+  mover.focus();
+  costSoon({target: mover});
+});
+
+function findPapers(control) {
+  const field = control.closest(".paper-field");
+  const find = field.querySelector("[data-paper-find]");
+  find.form.requestSubmit(find);
+}
+
+document.addEventListener("change", function (event) {
+  if (event.target.matches("[data-paper-list-add]") && event.target.value) {
+    findPapers(event.target);
+  }
+});
+
+document.addEventListener("input", function (event) {
+  const suggested = event.inputType === "insertReplacementText" || event.inputType === undefined;
+  if (suggested && event.target.matches("[data-paper-search]") && event.target.value) {
+    findPapers(event.target);
+  }
+});
+
+document.addEventListener("keydown", function (event) {
+  if (event.key === "Enter" && event.target.matches("[data-paper-search]")) {
+    event.preventDefault();
+    findPapers(event.target);
+    return;
+  }
+  const sending = event.key === "Enter" && (event.ctrlKey || event.metaKey);
+  if (sending && event.target.matches("textarea") && event.target.form) {
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  }
+});
+
+async function loadStatus(line) {
+  line.textContent = "Checking…";
+  try {
+    const response = await fetch(line.dataset.statusUrl);
+    line.textContent = (await response.json()).words;
+  } catch (error) {
+    line.textContent = "The console did not answer, so this could not be checked.";
+  }
+}
+
+function missingTick(form) {
+  for (const group of form.querySelectorAll("[data-need-one]")) {
+    if (!group.querySelector("input:checked")) {
+      return group;
+    }
+  }
+  return null;
 }
 
 // ---- Swapping one part of a page ----
@@ -1466,7 +2174,14 @@ function handleMenuKeys(event) {
     return;
   }
   if (event.key === "Tab") {
-    closeMenu();
+    const option = document.activeElement.closest(".menu-option");
+    if (option) {
+      chooseOption(option);
+    } else {
+      const anchor = openedMenu.anchor;
+      closeMenu();
+      anchor.focus();
+    }
     return;
   }
   const step = MENU_STEPS[event.key];
@@ -1480,10 +2195,13 @@ function openMenu(anchor, groups, chosen, pick) {
   const menu = document.createElement("div");
   menu.className = "menu";
   menu.setAttribute("role", "listbox");
+  menu.id = "open-menu";
+  menu.setAttribute("aria-label", anchor.getAttribute("aria-label") || anchor.textContent.trim());
   for (const group of groups) {
     if (group.label) {
       const heading = document.createElement("div");
       heading.className = "menu-group";
+      heading.setAttribute("role", "presentation");
       heading.textContent = group.label;
       menu.append(heading);
     }
@@ -1503,6 +2221,7 @@ function openMenu(anchor, groups, chosen, pick) {
     menu.style.top = box.bottom + 4 + "px";
   }
   anchor.setAttribute("aria-expanded", "true");
+  anchor.setAttribute("aria-controls", menu.id);
   openedMenu.menu = menu;
   openedMenu.anchor = anchor;
   openedMenu.pick = pick;
@@ -1544,6 +2263,7 @@ function closeMenu() {
   }
   openedMenu.menu.remove();
   openedMenu.anchor.setAttribute("aria-expanded", "false");
+  openedMenu.anchor.removeAttribute("aria-controls");
   openedMenu.menu = null;
   openedMenu.anchor = null;
   openedMenu.pick = null;
@@ -1560,7 +2280,14 @@ function chooseOption(option) {
 function moveFocus(step) {
   const options = Array.from(openedMenu.menu.querySelectorAll(".menu-option"));
   const now = options.indexOf(document.activeElement);
-  const next = Math.min(Math.max(now + step, 0), options.length - 1);
+  let next;
+  if (step === "first") {
+    next = 0;
+  } else if (step === "last") {
+    next = options.length - 1;
+  } else {
+    next = Math.min(Math.max(now + step, 0), options.length - 1);
+  }
   options[next].focus();
 }
 
@@ -1570,6 +2297,7 @@ function enhanceSelect(select) {
   button.className = "select-button";
   button.setAttribute("aria-haspopup", "listbox");
   button.setAttribute("aria-expanded", "false");
+  button.disabled = select.disabled;
   button.append(document.createElement("span"));
   select.classList.add("visually-hidden");
   select.tabIndex = -1;
@@ -1589,13 +2317,26 @@ function showChoice(select, button) {
   button.setAttribute("aria-label", (name || "Choice") + ": " + choice);
 }
 
+function menuItem(option) {
+  return {value: option.value, label: option.textContent, detail: option.dataset.detail || ""};
+}
+
 function showSelectMenu(button) {
   const select = button.previousElementSibling;
-  const items = [];
-  for (const option of select.options) {
-    items.push({value: option.value, label: option.textContent, detail: option.dataset.detail || ""});
+  const loose = {label: "", items: []};
+  const groups = [loose];
+  for (const child of select.children) {
+    if (child.tagName !== "OPTGROUP") {
+      loose.items.push(menuItem(child));
+      continue;
+    }
+    const items = [];
+    for (const option of child.children) {
+      items.push(menuItem(option));
+    }
+    groups.push({label: child.label, items: items});
   }
-  openMenu(button, [{label: "", items: items}], select.value, function (value) {
+  openMenu(button, groups, select.value, function (value) {
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
   });
@@ -1638,7 +2379,7 @@ function chosenRoute(card) {
 async function showModelMenu(button) {
   const input = button.closest(".combo").querySelector("input");
   const form = new FormData();
-  form.append("token", document.querySelector('input[name="token"]').value);
+  form.append("token", consoleToken());
   const card = button.closest(".model-card");
   form.append("app", button.dataset.app);
   form.append("route", chosenRoute(card));
@@ -1724,7 +2465,7 @@ document.addEventListener("click", function (event) {
 });
 
 
-// ---- Unsent text: kept in this browser until the run starts ----
+// ---- Unsent text: kept in this browser until its run has started ----
 
 function keptKey(field) {
   return KEPT_PREFIX + field.dataset.keep;
@@ -1748,14 +2489,398 @@ for (const field of document.querySelectorAll("[data-keep]")) {
   });
 }
 
-document.addEventListener("submit", function (event) {
-  const form = event.target.closest("[data-forget-kept]");
-  if (!form) {
-    return;
-  }
+for (const started of document.querySelectorAll("[data-forget-now]")) {
   try {
-    window.localStorage.removeItem(KEPT_PREFIX + form.dataset.forgetKept);
+    window.localStorage.removeItem(KEPT_PREFIX + started.dataset.forgetNow);
   } catch (error) {
+    break;
+  }
+}
+
+
+// ---- The drawing of a map: every paper a dot, papers close in meaning lying close together ----
+
+const MAP_EDGE = 32;
+const MAP_NAME_LENGTH = 30;
+const MAP_REACH = 10;
+const MAP_ZOOM_STEP = 1.4;
+const MAP_MOVE_STEP = 80;
+const MAP_REGION_EDGE = 16;
+const MAP_REGION_TINT = 0.12;
+const MAP_REGION_LINE = 0.55;
+
+function tokenColour(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function shortName(name) {
+  if (name.length <= MAP_NAME_LENGTH) {
+    return name;
+  }
+  const cut = name.slice(0, MAP_NAME_LENGTH);
+  return cut.slice(0, cut.lastIndexOf(" ")) + "…";
+}
+
+function middleOf(numbers) {
+  const sorted = numbers.slice().sort(function (first, second) { return first - second; });
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function overlaps(box, others) {
+  for (const other of others) {
+    if (box.left < other.left + other.width && other.left < box.left + box.width && box.top < other.top + other.height && other.top < box.top + box.height) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function mixColours(colour, ground, share) {
+  let mixed = "#";
+  for (const start of [1, 3, 5]) {
+    const part = parseInt(colour.slice(start, start + 2), 16) * share + parseInt(ground.slice(start, start + 2), 16) * (1 - share);
+    mixed += Math.round(part).toString(16).padStart(2, "0");
+  }
+  return mixed;
+}
+
+function turnOf(first, second, third) {
+  return (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x);
+}
+
+function halfHull(sorted) {
+  const half = [];
+  for (const dot of sorted) {
+    while (half.length >= 2 && turnOf(half[half.length - 2], half[half.length - 1], dot) <= 0) {
+      half.pop();
+    }
+    half.push(dot);
+  }
+  half.pop();
+  return half;
+}
+
+function hullAround(dots) {
+  const sorted = dots.slice().sort(function (first, second) { return first.x - second.x || first.y - second.y; });
+  if (sorted.length < 3) {
+    return sorted;
+  }
+  return halfHull(sorted).concat(halfHull(sorted.slice().reverse()));
+}
+
+function startPaperMap(canvas) {
+  const data = JSON.parse(document.getElementById("map-data").textContent);
+  const tip = canvas.parentElement.querySelector(".map-tip");
+  const themes = new Map();
+  for (const theme of data.themes) {
+    themes.set(theme.id, theme);
+  }
+  const xs = data.points.map(function (point) { return point.x; });
+  const ys = data.points.map(function (point) { return point.y; });
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const spanX = Math.max(...xs) - left || 1;
+  const spanY = Math.max(...ys) - top || 1;
+  const view = {zoom: 1, shiftX: 0, shiftY: 0, lit: 0, dots: [], labels: []};
+
+  function placeDots(box) {
+    const scale = Math.min((box.width - 2 * MAP_EDGE) / spanX, (box.height - 2 * MAP_EDGE) / spanY) * view.zoom;
+    view.dots = [];
+    for (const point of data.points) {
+      view.dots.push({
+        point: point,
+        x: box.width / 2 + (point.x - left - spanX / 2) * scale + view.shiftX,
+        y: box.height / 2 + (point.y - top - spanY / 2) * scale + view.shiftY,
+      });
+    }
+  }
+
+  function drawDot(pen, dot, faint) {
+    const theme = themes.get(dot.point.theme);
+    const colour = tokenColour(theme && theme.colour && !faint ? "--map-" + theme.colour : "--map-other");
+    const radius = faint ? 3 : 4 + 4 * dot.point.size * dot.point.size;
+    pen.globalAlpha = faint ? 0.3 : 0.9;
+    pen.beginPath();
+    pen.arc(dot.x, dot.y, radius, 0, 2 * Math.PI);
+    if (theme) {
+      pen.fillStyle = colour;
+      pen.fill();
+      pen.lineWidth = 1;
+      pen.strokeStyle = tokenColour("--outline-strong");
+    } else {
+      pen.lineWidth = 2;
+      pen.strokeStyle = colour;
+    }
+    pen.stroke();
+  }
+
+  function drawRegions(pen) {
+    const ground = tokenColour("--surface");
+    pen.globalAlpha = 1;
+    pen.lineJoin = "round";
+    pen.lineCap = "round";
+    for (const theme of data.themes) {
+      const own = view.dots.filter(function (dot) { return dot.point.theme === theme.id; });
+      if (!own.length) {
+        continue;
+      }
+      const colour = tokenColour(theme.colour ? "--map-" + theme.colour : "--map-other");
+      const faint = view.lit && view.lit !== theme.id;
+      const corners = hullAround(own);
+      pen.beginPath();
+      pen.moveTo(corners[0].x, corners[0].y);
+      for (const corner of corners) {
+        pen.lineTo(corner.x, corner.y);
+      }
+      pen.closePath();
+      pen.strokeStyle = mixColours(colour, ground, faint ? MAP_REGION_TINT : MAP_REGION_LINE);
+      pen.lineWidth = 2 * MAP_REGION_EDGE + 3;
+      pen.stroke();
+      pen.fillStyle = mixColours(colour, ground, faint ? MAP_REGION_TINT / 2 : MAP_REGION_TINT);
+      pen.strokeStyle = pen.fillStyle;
+      pen.lineWidth = 2 * MAP_REGION_EDGE;
+      pen.stroke();
+      pen.fill();
+    }
+  }
+
+  function drawNames(pen) {
+    view.labels = [];
+    pen.globalAlpha = 1;
+    pen.font = "500 12px " + tokenColour("--font");
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    for (const theme of data.themes) {
+      const own = view.dots.filter(function (dot) { return dot.point.theme === theme.id; });
+      if (!own.length) {
+        continue;
+      }
+      const words = shortName(theme.name);
+      const width = pen.measureText(words).width + 20;
+      const x = middleOf(own.map(function (dot) { return dot.x; }));
+      const y = Math.min(...own.map(function (dot) { return dot.y; })) - MAP_REGION_EDGE;
+      const box = {left: x - width / 2, top: y - 13, width: width, height: 26, theme: theme.id};
+      if (overlaps(box, view.labels) && view.lit !== theme.id) {
+        continue;
+      }
+      const lit = view.lit === theme.id;
+      pen.fillStyle = tokenColour(lit ? "--primary-container" : "--surface");
+      pen.strokeStyle = tokenColour(theme.colour ? "--map-" + theme.colour : "--map-other");
+      pen.lineWidth = 2;
+      pen.beginPath();
+      pen.roundRect(box.left, box.top, box.width, box.height, 13);
+      pen.fill();
+      pen.stroke();
+      pen.fillStyle = tokenColour(lit ? "--on-primary-container" : "--text");
+      pen.fillText(words, x, y + 1);
+      view.labels.push(box);
+    }
+  }
+
+  function draw() {
+    const box = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = box.width * ratio;
+    canvas.height = box.height * ratio;
+    const pen = canvas.getContext("2d");
+    pen.scale(ratio, ratio);
+    placeDots(box);
+    drawRegions(pen);
+    for (const dot of view.dots) {
+      if (view.lit && dot.point.theme !== view.lit) {
+        drawDot(pen, dot, true);
+      }
+    }
+    for (const dot of view.dots) {
+      if (!view.lit || dot.point.theme === view.lit) {
+        drawDot(pen, dot, false);
+      }
+    }
+    drawNames(pen);
+  }
+
+  function under(event) {
+    const box = canvas.getBoundingClientRect();
+    const x = event.clientX - box.left;
+    const y = event.clientY - box.top;
+    for (const label of view.labels) {
+      if (x >= label.left && x <= label.left + label.width && y >= label.top && y <= label.top + label.height) {
+        return {theme: label.theme, x: x, y: y};
+      }
+    }
+    let nearest = null;
+    let reach = MAP_REACH * MAP_REACH;
+    for (const dot of view.dots) {
+      const distance = (dot.x - x) * (dot.x - x) + (dot.y - y) * (dot.y - y);
+      if (distance < reach) {
+        reach = distance;
+        nearest = dot;
+      }
+    }
+    return {dot: nearest, x: x, y: y, width: box.width};
+  }
+
+  function showTip(found) {
+    canvas.classList.toggle("over", Boolean(found.dot || found.theme));
+    if (!found.dot) {
+      tip.hidden = true;
+      return;
+    }
+    const theme = themes.get(found.dot.point.theme);
+    tip.textContent = found.dot.point.name + " · " + (theme ? theme.name : "Fits no single theme");
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(found.x + 14, found.width - 330)) + "px";
+    tip.style.top = found.y + 14 + "px";
+  }
+
+  function open(found) {
+    if (found.theme) {
+      const address = new URL(canvas.dataset.themeUrl, window.location.href);
+      address.searchParams.set("theme", found.theme);
+      window.location.href = address.href;
+    } else if (found.dot) {
+      const address = new URL(canvas.dataset.paperUrl, window.location.href);
+      address.searchParams.set("stem", found.dot.point.stem);
+      window.location.href = address.href;
+    }
+  }
+
+  function light(theme) {
+    view.lit = theme;
+    draw();
+  }
+
+  function zoomAt(event, step) {
+    const box = canvas.getBoundingClientRect();
+    const fromMiddleX = event.clientX - box.left - box.width / 2;
+    const fromMiddleY = event.clientY - box.top - box.height / 2;
+    view.zoom *= step;
+    view.shiftX = (view.shiftX - fromMiddleX) * step + fromMiddleX;
+    view.shiftY = (view.shiftY - fromMiddleY) * step + fromMiddleY;
+    tip.hidden = true;
+    draw();
+  }
+
+  canvas.addEventListener("pointerdown", function (down) {
+    const from = {x: down.clientX, y: down.clientY, shiftX: view.shiftX, shiftY: view.shiftY};
+    let moved = false;
+    function move(event) {
+      if (Math.abs(event.clientX - from.x) + Math.abs(event.clientY - from.y) > 4) {
+        moved = true;
+      }
+      if (moved) {
+        view.shiftX = from.shiftX + event.clientX - from.x;
+        view.shiftY = from.shiftY + event.clientY - from.y;
+        tip.hidden = true;
+        draw();
+      }
+    }
+    function up(event) {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (!moved) {
+        open(under(event));
+      }
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  canvas.addEventListener("pointermove", function (event) {
+    const shown = tip.getBoundingClientRect();
+    const onTip = !tip.hidden && event.clientX >= shown.left && event.clientX <= shown.right && event.clientY >= shown.top && event.clientY <= shown.bottom;
+    if (!onTip) {
+      showTip(under(event));
+    }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      tip.hidden = true;
+    }
+  });
+  canvas.addEventListener("pointerleave", function () {
+    tip.hidden = true;
+  });
+  canvas.addEventListener("wheel", function (event) {
+    if (!event.ctrlKey) {
+      return;
+    }
+    event.preventDefault();
+    zoomAt(event, event.deltaY < 0 ? MAP_ZOOM_STEP : 1 / MAP_ZOOM_STEP);
+  }, {passive: false});
+  canvas.addEventListener("dblclick", function (event) {
+    const found = under(event);
+    if (!found.dot && !found.theme) {
+      zoomAt(event, MAP_ZOOM_STEP);
+    }
+  });
+
+  for (const button of canvas.parentElement.querySelectorAll("[data-map-zoom]")) {
+    button.addEventListener("click", function () {
+      if (button.dataset.mapZoom === "whole") {
+        view.zoom = 1;
+        view.shiftX = 0;
+        view.shiftY = 0;
+      } else {
+        const step = button.dataset.mapZoom === "in" ? MAP_ZOOM_STEP : 1 / MAP_ZOOM_STEP;
+        view.zoom *= step;
+        view.shiftX *= step;
+        view.shiftY *= step;
+      }
+      draw();
+    });
+  }
+
+  const moves = {left: [1, 0], right: [-1, 0], up: [0, 1], down: [0, -1]};
+  for (const button of canvas.parentElement.querySelectorAll("[data-map-move]")) {
+    button.addEventListener("click", function () {
+      const move = moves[button.dataset.mapMove];
+      view.shiftX += move[0] * MAP_MOVE_STEP;
+      view.shiftY += move[1] * MAP_MOVE_STEP;
+      draw();
+    });
+  }
+
+  for (const card of document.querySelectorAll("[data-map-theme]")) {
+    const theme = Number(card.dataset.mapTheme);
+    card.addEventListener("mouseenter", function () { light(theme); });
+    card.addEventListener("focusin", function () { light(theme); });
+    card.addEventListener("mouseleave", function () { light(0); });
+    card.addEventListener("focusout", function () { light(0); });
+  }
+
+  window.addEventListener("resize", draw);
+  new MutationObserver(draw).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+  draw();
+}
+
+for (const canvas of document.querySelectorAll("[data-paper-map]")) {
+  startPaperMap(canvas);
+}
+
+// ---- A chat opens at its newest answer ----
+
+const chatEnd = document.querySelector("[data-chat-end]");
+if (chatEnd && !location.hash) {
+  const answers = document.querySelectorAll(".chat-answer");
+  if (answers.length > 1) {
+    answers[answers.length - 1].scrollIntoView({ block: "start" });
+  }
+}
+
+// ---- A choice that reloads the page keeps the keyboard where it was ----
+
+function focusChangedChoice() {
+  const kept = JSON.parse(sessionStorage.getItem(FOCUS_KEY) || "null");
+  sessionStorage.removeItem(FOCUS_KEY);
+  if (!kept || kept.path !== window.location.pathname) {
     return;
   }
-});
+  for (const control of document.querySelectorAll("[data-submit-on-change]")) {
+    if (control.name === kept.name && (kept.value === "" || control.value === kept.value)) {
+      control.focus();
+      return;
+    }
+  }
+}
+
+focusChangedChoice();

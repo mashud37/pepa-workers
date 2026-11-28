@@ -1,0 +1,50 @@
+{# The chat's papers, where a chat starts and inside it: one row of tick boxes, papers in the chat ticked, papers found by a search added unticked. Every control belongs to the Ask form. #}
+{% macro field(ask, picked, page, stacked=False) %}
+{% set in_chat = ask.papers | map(attribute="stem") | list %}
+{% set found = [] %}{% for paper in picked.matches %}{% if paper.stem not in in_chat %}{% set _ = found.append(paper) %}{% endif %}{% endfor %}
+<fieldset class="field paper-field{% if stacked %} stacked{% endif %}">
+  <legend class="visually-hidden">Papers in the chat</legend>
+  <div class="search-row">
+    <label class="field grow"><span>Find a paper to add</span>
+      <input type="search" name="pick" form="ask-form" value="{{ picked.text }}" list="paper-names" autocomplete="off" placeholder="Part of a title or an author" data-paper-search{% if picked.text or not ask.papers %} autofocus{% endif %}>
+    </label>
+    <button class="tonal" form="ask-form" formmethod="get" formaction="{{ page }}" formnovalidate data-paper-find>Find</button>
+    {% if ask.lists %}
+    <label class="field"><span>Or add a whole list</span>
+      <select name="add_list" form="ask-form" data-paper-list-add>
+        <option value="">Choose a list</option>
+        {% for each in ask.lists %}<option value="{{ each.name }}">{{ each.name }} ({{ each.count }})</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+  </div>
+  <datalist id="paper-names">{% for paper in ask.pickable %}<option value="{{ paper.name }}">{% endfor %}</datalist>
+  {% if picked.text and picked.matches %}
+  <p class="supporting" role="status">{{ picked.matches | length + picked.more }} paper{% if picked.matches | length + picked.more != 1 %}s have{% else %} has{% endif %} "{{ picked.text }}" in their name{% if found | length < picked.matches | length %}; the ticked ones are in the chat already{% endif %}. Tick the ones to add{% if picked.more %}, or type more of the name to see the other {{ picked.more }}{% endif %}.</p>
+  {% elif picked.text and not picked.stems %}
+  <p class="supporting" role="status">No prepared paper has "{{ picked.text }}" in its name.</p>
+  {% endif %}
+  {% if ask.papers or found %}
+  <div class="{% if stacked %}side-ticks{% else %}check-row{% endif %}" data-need-one="Papers">
+    {% for paper in ask.papers %}
+    <input type="hidden" name="shown" value="{{ paper.stem }}" form="ask-form">
+    {% if stacked %}
+    <label class="check"><input type="checkbox" name="stem" value="{{ paper.stem }}" form="ask-form"{% if paper.stem in ask.ticked %} checked{% endif %}><span><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=request.full_path) }}">{{ paper.name }}</a></span></label>
+    {% else %}
+    <label class="choice-chip"><input type="checkbox" name="stem" value="{{ paper.stem }}" form="ask-form"{% if paper.stem in ask.ticked %} checked{% endif %}>{{ paper.name }}</label>
+    {% endif %}
+    {% endfor %}
+    {% for paper in found %}
+    {% if stacked %}
+    <label class="check found"><input type="checkbox" name="stem" value="{{ paper.stem }}" form="ask-form"><span>{{ paper.name }}</span></label>
+    {% else %}
+    <label class="choice-chip found"><input type="checkbox" name="stem" value="{{ paper.stem }}" form="ask-form">{{ paper.name }}</label>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <small class="hint">Ticked papers are read in full, every one of them. Untick a paper to leave it out.</small>
+  {% else %}
+  <small class="hint">Find a paper above, or press <strong>Ask</strong> on any row of the <a href="{{ url_for('console.library') }}">Library</a>.</small>
+  {% endif %}
+</fieldset>
+{% endmacro %}

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% import "_side.html" as side with context %}
+{% import "_run_form.html" as run with context %}
+{% block title %}{% if view %}{{ view.title }} · {% endif %}Ask · pepa{% endblock %}
+{% block content %}
+{% include "_page_head.html" %}
+{% if request.args.started in ["develop/outline", "develop/check"] %}<div hidden data-forget-now="{{ request.args.started }}"></div>{% endif %}
+<nav class="crumbs-nav" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="{{ url_for('explore.ask_page', mode='template') }}">Ask</a></li>
+    {% if kind in ["feedback", "gaps", "check"] %}<li><a href="{{ url_for('draft.check_page') }}">A check of your draft</a></li>{% else %}<li><a href="{{ url_for('draft.outline_page') }}">An outline of your idea</a></li>{% endif %}
+    <li aria-current="page">{% if view %}{{ view.title }}{% else %}New {{ kind_label | lower }}{% endif %}</li>
+  </ol>
+</nav>
+
+{% if view and view.kind == "check" %}
+{% set papers_shown = view.parts | map(attribute="papers") | sum(start=[]) %}
+{% elif view %}
+{% set papers_shown = view.papers %}
+{% else %}
+{% set papers_shown = [] %}
+{% endif %}
+
+<div class="paper-layout">
+  <div class="paper-main">
+    {% include "_shown_run.html" %}
+    {% if view and view.kind == "check" %}
+    <div id="reading" data-copy-parts>
+      {% for part in view.parts %}
+      <h2 class="section-title">{{ part.heading }}</h2>
+      {% with shown = part.shown %}{% include "_shown_run.html" %}{% endwith %}
+      {% if part.html %}<article class="card document prose">{{ part.html | safe }}</article>{% elif not part.shown %}<p class="supporting">Not written. The run may have stopped; see <a href="{{ url_for('console.jobs_page') }}">Jobs</a> for its log.</p>{% endif %}
+      {% endfor %}
+    </div>
+    {% elif view %}
+    <article class="card document prose" id="reading" data-copy-parts>{{ view.html | safe }}</article>
+    {% endif %}
+  </div>
+
+  {% if view %}
+  <aside class="paper-side" aria-label="About this {{ view.kind_label | lower }}">
+    {{ side.actions(copy="reading", word_key=view.key) }}
+    {% if next_runs %}
+    <section class="card side-card">
+      <h2 class="title">Change this outline</h2>
+      <p class="supporting">Say what to change; a new outline is written beside this one.</p>
+      {% set change_missing = next_runs.get("change_missing", "") %}
+      {% with missing = change_missing %}{% include "_missing.html" %}{% endwith %}
+      <div class="gate-body"{% if change_missing %} inert{% endif %}>
+      <form class="run-form" method="post" action="{{ url_for('draft.revise_start') }}" data-cost-url="{{ url_for('draft.revise_estimate') }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="outline" value="{{ view.key }}">
+        <label class="field"><span>What to change</span><textarea name="feedback" rows="3" required></textarea></label>
+        <div class="run-models">{{ run.fields(next_runs.change_models) }}</div>
+        {{ run.cost_line() }}
+        {{ run.run_button("Write the changed outline") }}
+      </form>
+      </div>
+    </section>
+    {% endif %}
+    {% if view.made_from or view.checked_against %}
+    <section class="card side-card">
+      <h2 class="title">Made from</h2>
+      <ul class="side-list">
+        {% for each in view.made_from %}
+        {% set input_kind, _, input_file = each.key.partition(":") %}
+        <li>{% if input_kind == "review" %}<a href="{{ url_for('explore.review_page', file=input_file) }}">{{ each.title }}</a>{% elif input_kind == "conversation" %}<a href="{{ url_for('explore.conversation_page', file=input_file) }}">{{ each.title }}</a>{% else %}<a href="{{ url_for('draft.read_page', key=each.key) }}">{{ each.title }}</a>{% endif %}<span class="meta">{{ each.kind }}</span></li>
+        {% endfor %}
+        {% if view.checked_against %}<li>{{ view.checked_against }}<span class="meta">Papers compared against</span></li>{% endif %}
+      </ul>
+    </section>
+    {% endif %}
+    {{ side.drawn_on(papers_shown, view.title, "Papers to engage" if view.kind in ["gaps", "check"] else "Drawn on") }}
+    {% if view.kind in ["outline", "check"] %}{{ side.manage(view.key, view.title, "this " ~ ("check" if view.kind == "check" else "outline")) }}{% endif %}
+  </aside>
+  {% if papers_shown %}
+  {% with collect_ticked = False, stems = papers_shown | map(attribute="stem") | list %}{% include "_add_to_list.html" %}{% endwith %}
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -26,7 +26,7 @@
         <input type="checkbox" name="start" value="{{ number }}"{% if number in book.starts %} checked{% endif %} aria-label="Chapter starts on page {{ number }}">
         <img src="{{ url_for('console.paper_page_image', file=book.relative, n=number) }}" srcset="{{ url_for('console.paper_page_image', file=book.relative, n=number) }} 200w, {{ url_for('console.paper_page_image', file=book.relative, n=number, size='medium') }} 500w, {{ url_for('console.paper_page_image', file=book.relative, n=number, size='large') }} 1000w" sizes="200px" alt="" loading="lazy" width="200" height="283">
         <span class="page-number">Page {{ number }}</span>
-        <button type="button" class="button icon zoom" data-zoom="{{ url_for('console.paper_page_image', file=book.relative, n=number, size='large') }}" aria-label="Enlarge page {{ number }}">{{ icon.open_new() }}</button>
+        <button type="button" class="button icon zoom" data-zoom="{{ url_for('console.paper_page_image', file=book.relative, n=number, size='large') }}" data-page="{{ number }}" aria-label="Enlarge page {{ number }}">{{ icon.open_new() }}</button>
       </label>
       <label class="leave-out"><input type="checkbox" name="skip" value="{{ number }}"{% if number in book.skips %} checked{% endif %} aria-label="Leave out page {{ number }}"><span data-kind-name>{% if book.kinds.get(number) %}{{ kind_names[book.kinds[number]] }}{% else %}Leave out{% endif %}</span><input type="hidden" name="kind_{{ number }}" value="{{ book.kinds.get(number, '') }}"></label>
     </li>

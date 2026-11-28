@@ -1,17 +1,35 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
-{% block title %}{% if wanted.q %}{{ wanted.q }} · {% endif %}Explore · pepa{% endblock %}
+{% import "_file_field.html" as files %}
+{% import "_papers.html" as papers with context %}
+{% import "_pager.html" as pager_ui %}
+{% import "_run_form.html" as run with context %}
+{% block title %}{% if q %}{{ q }} · {% endif %}Search · pepa{% endblock %}
 {% block content %}
-{% include "_explore_tabs.html" %}
+{% include "_page_head.html" %}
 
-<form method="get" role="search">
+<form class="run-form" method="get" action="{{ url_for('explore.explore_page') }}" role="search">
+  <fieldset class="field radio-field">
+    <legend>Search by</legend>
+    <div class="choice-cards">
+      {% for value, mode in modes.items() %}
+      <label class="choice-card"><input type="radio" name="by" value="{{ value }}" data-submit-on-change{% if value == by %} checked{% endif %}><span class="choice-title">{{ mode.label }}</span><span class="choice-detail">{{ mode.detail }}</span><span class="choice-covers">{{ mode.covers }}</span></label>
+      {% endfor %}
+    </div>
+    {% if similar_covers %}<small class="hint">{{ similar_covers }}</small>{% endif %}
+  </fieldset>
+
+  {% if by in ["words", "meaning"] %}
   <div class="filter">
     <label class="field grow">
-      <span>Search</span>
-      <input type="search" name="q" value="{{ wanted.q }}"{% if not asked %} autofocus{% endif %}>
+      <span>{% if by == "words" %}Words to find{% else %}What you are looking for, in your own words{% endif %}</span>
+      <input type="search" name="q" value="{{ q }}"{% if not q %} autofocus{% endif %}>
     </label>
-    <button class="tonal">Search</button>
+    <button class="filled">Search</button>
   </div>
+  {% endif %}
+
+  {% if by == "words" %}
   <details class="advanced"{% if advanced %} open{% endif %}>
     <summary>Advanced search</summary>
     <p class="supporting section-note">Each box looks in one part of the summaries, such as their methods. Papers not yet summarised are found by the search box above only.</p>
@@ -22,43 +40,105 @@
       {% endfor %}
     </div>
   </details>
+  {% endif %}
+
+  {% if by == "similar" and stems %}
+  <div class="field">
+    <span>Papers like</span>
+    <div class="check-row">{% for name in like %}<span class="chip">{{ name }}</span>{% endfor %}</div>
+  </div>
+  {% for stem in stems %}<input type="hidden" name="stem" value="{{ stem }}">{% endfor %}
+  {% endif %}
+
+  {% if by in ["words", "meaning"] or (by == "similar" and stems) %}
+  <div class="fields">{% include "_look_in.html" %}{% if by != "words" %}{% with field = count_field %}{% include "_setting.html" %}{% endwith %}{% endif %}</div>
+  {% endif %}
+  {% if by == "similar" and stems %}<div class="form-actions"><button class="filled">Show</button></div>{% endif %}
+  {% if by == "document" %}<noscript><div class="form-actions"><button class="tonal">Show</button></div></noscript>{% endif %}
 </form>
 
-{% if not indexed %}
+{% if by == "similar" and not stems %}
+<div class="empty">
+  <h2>No papers ticked</h2>
+  <p class="supporting">Tick papers in search results, a list or the Library, then press <strong>Find similar</strong>.</p>
+  <a class="button tonal" href="{{ url_for('explore.explore_page') }}">Back to search</a>
+</div>
+{% endif %}
+
+{% if by == "words" and not indexed %}
 <div class="empty">
   <h2>No search index yet</h2>
   <p class="supporting">Run <strong>Update search index</strong> from the <a href="{{ url_for('console.library') }}">Library</a> once papers are prepared.</p>
 </div>
-{% elif found and found.failed %}
-<div class="empty">
-  <h2>This search did not run</h2>
-  <p class="supporting">{{ found.why }} Plain words work best.</p>
+{% endif %}
+
+{% if by != "words" %}{% include "_missing.html" %}{% endif %}
+
+{% if by == "document" and not found %}
+{% if text %}
+<div class="card start">
+  <p class="title">{{ text }}</p>
+  {% if estimate and not estimate.no_reply %}
+  <form class="run-form" method="post" action="{{ url_for('explore.text_find') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="text" value="{{ text }}">
+    <div class="fields">{% include "_look_in.html" %}{% with field = count_field %}{% include "_setting.html" %}{% endwith %}</div>
+    {{ run.cost_line("Compared in " ~ estimate.pieces ~ (" piece" if estimate.pieces == 1 else " pieces") ~ ". " ~ estimate.words, estimate.approve) }}
+    <div class="form-actions">
+      <a class="button text" href="{{ url_for('explore.explore_page', by='document') }}">Another text</a>
+      <button class="filled">Find papers</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="supporting">This text could not be measured.{% if estimate %} {{ estimate.no_reply }}{% endif %}</p>
+  <div class="form-actions"><a class="button text" href="{{ url_for('explore.explore_page', by='document') }}">Another text</a></div>
+  {% endif %}
 </div>
-{% elif found %}
-<div class="list-head">
-  <p class="meta result-count" role="status">{{ "{:,}".format(found.total) }} item{% if found.total != 1 %}s{% endif %} found{% if found.pages > 1 %} · page {{ found.page }} of {{ found.pages }}{% endif %}</p>
-  {% if found.results %}<button type="button" class="text" data-open="add-to-list">Add ticked to a list</button>{% endif %}
+{% else %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
+<form class="run-form" method="post" action="{{ url_for('explore.text_save') }}" enctype="multipart/form-data">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label class="field"><span>Text, such as a draft or an abstract</span><textarea name="pasted" rows="12">{{ q }}</textarea></label>
+  {{ files.file_field("file", "Or a file (.md, .txt or .docx)", ".md,.txt,.docx") }}
+  <div class="fields">{% include "_look_in.html" %}{% with field = count_field %}{% include "_setting.html" %}{% endwith %}</div>
+  <p class="meta">If this costs more than your spending limit in Settings, or the cost is not known, you see the cost first.</p>
+  <div class="form-actions"><button class="filled">Find papers</button></div>
+</form>
 </div>
-{% if found.results %}
+{% if earlier %}
+<h2 class="section-title">Earlier searches</h2>
 <ul class="list file-list">
-  {% for result in found.results %}
-  <li class="row-item ticked-row">
-    <input type="checkbox" name="stem" value="{{ result.stem }}" form="add-to-list-form" aria-label="Tick {{ result.title }}">
-    <a class="result" href="{{ url_for('explore.paper_page', stem=result.stem, back=request.full_path) }}">
-      <span class="result-title">{{ result.title }}</span>
-      <span class="result-authors">{{ result.authors }}{% if not result.summarised %}<span class="chip">Not summarised yet: found in its full text</span>{% endif %}</span>
-      {% if result.parts | length > 1 %}<span class="result-snippet">{% for part in result.parts %}{% if part.matched %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</span>{% endif %}
-    </a>
-  </li>
+  {% for each in earlier %}
+  <li class="row-item"><a class="row-link" href="{{ url_for('explore.explore_page', by='document', find=each.file) }}"><span class="file-name">{{ each.input }}</span><span class="meta">{{ each.when }} · {{ each.count }} paper{% if each.count != 1 %}s{% endif %}</span></a></li>
   {% endfor %}
 </ul>
 {% endif %}
-{% if found.pages > 1 %}
-<nav class="pager" aria-label="Pages">
-  {% if found.page > 1 %}<a class="button text" href="{{ url_for('explore.explore_page', page=found.page - 1, **asked) }}">{{ icon.back() }}Previous</a>{% endif %}
-  {% if found.page < found.pages %}<a class="button text" href="{{ url_for('explore.explore_page', page=found.page + 1, **asked) }}">Next</a>{% endif %}
-</nav>
 {% endif %}
-{% if found.results %}{% with collect_ticked = False, stems = [] %}{% include "_add_to_list.html" %}{% endwith %}{% endif %}
+{% endif %}
+
+{% if found and found.no_reply %}
+<div class="empty">
+  <h2>This search did not run</h2>
+  <p class="supporting">{{ found.no_reply }}</p>
+  {% if by != "words" %}<a class="button filled" href="{{ url_for('console.models_page') }}#embeddings">Check the embedding model and key</a>{% endif %}
+</div>
+{% elif found %}
+<div class="list-head">
+  <p class="meta result-count" role="status">{{ found.heading }}</p>
+  {% if by == "document" %}<a class="button text" href="{{ url_for('explore.explore_page', by='document') }}">Another text</a>{% endif %}
+</div>
+{% if found.papers %}
+{{ papers.paper_list(found.papers, back=request.full_path) }}
+{% with collect_ticked = False, stems = [] %}{% include "_add_to_list.html" %}{% endwith %}
+{% else %}
+<div class="empty">
+  <h2>No paper matches</h2>
+  <p class="supporting">Try fewer or plainer words{% if within %}, or look in the whole library{% endif %}{% if by == "words" %}, or search by meaning to find papers that use other words{% endif %}.</p>
+  {% if by == "words" and q %}<a class="button tonal" href="{{ url_for('explore.explore_page', by='meaning', q=q) }}">Search by meaning</a>{% endif %}
+</div>
+{% endif %}
+{% if found.pages and found.pages > 1 %}
+{{ pager_ui.pager(found.page, found.pages, url_for('explore.explore_page', by='words', page=found.page - 1, **asked), url_for('explore.explore_page', by='words', page=found.page + 1, **asked), "Pages of results") }}
+{% endif %}
 {% endif %}
 {% endblock %}

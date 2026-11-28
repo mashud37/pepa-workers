@@ -17,11 +17,13 @@
   <a class="brand" href="{{ url_for('console.library') }}">pepa</a>
   <nav class="tabs" aria-label="Main">
     <a href="{{ url_for('console.library') }}"{% if section in ["", "papers", "paper"] or request.path == "/explore/lists" %} aria-current="page"{% endif %}>Library</a>
-    <a href="{{ url_for('explore.explore_page') }}"{% if section == "explore" and request.path != "/explore/lists" %} aria-current="page"{% endif %}>Explore</a>
-    <a href="{{ url_for('draft.draft_home') }}"{% if section == "draft" %} aria-current="page"{% endif %}>Ideas</a>
+    {% set part = request.path.split("/")[2] if request.path.count("/") > 1 else "" %}
+    <a href="{{ url_for('explore.explore_page') }}"{% if section == "explore" and part in ["", "text", "find"] %} aria-current="page"{% endif %}>Search</a>
+    <a href="{{ url_for('explore.map_page') }}"{% if section == "explore" and part == "map" %} aria-current="page"{% endif %}>Map</a>
+    <a href="{{ url_for('explore.ask_page') }}"{% if section == "develop" or (section == "explore" and part in ["ask", "notes"]) %} aria-current="page"{% endif %}>Ask</a>
   </nav>
   <nav class="top-actions" aria-label="More">
-    <a class="icon-link" href="{{ url_for('console.jobs_page') }}" aria-label="Jobs" title="Jobs"{% if section == "jobs" %} aria-current="page"{% endif %}>{{ icon.activity() }}<span class="badge" data-running{% if not running %} hidden{% endif %}><span class="visually-hidden">running: </span>{{ running }}</span></a>
+    <a class="icon-link" href="{{ url_for('console.jobs_page') }}" aria-label="{% if running %}Jobs, {{ running }} running{% else %}Jobs{% endif %}" title="Jobs"{% if section == "jobs" %} aria-current="page"{% endif %}>{{ icon.activity() }}<span class="badge" data-running{% if not running %} hidden{% endif %}>{{ running }}</span></a>
     <a class="icon-link" href="{{ url_for('console.folders_page') }}" aria-label="Settings" title="Settings"{% if section in ["folders", "models", "keys", "references", "apps", "view", "browse"] %} aria-current="page"{% endif %}>{{ icon.settings() }}</a>
     <a class="icon-link" href="{{ url_for('console.guide_page', name='index') }}" aria-label="Guide" title="Guide"{% if section == "guide" %} aria-current="page"{% endif %}>{{ icon.help() }}</a>
   <button type="button" class="icon theme-toggle" data-theme-toggle aria-label="Theme" title="Theme: follow the system, light, or dark">
@@ -40,16 +42,41 @@
   <div class="bubble" data-bubble role="status" hidden><span data-bubble-text></span><button type="button" class="text" data-tuck>Hide tips</button></div>
   <button type="button" class="buddy-button" data-buddy-button aria-label="pepa: a tip for this page">{{ draw_mascot("pepa", 4) }}</button>
 </div>
+<div class="visually-hidden" role="status" data-announce></div>
 <script type="application/json" id="tips">{{ tips | tojson }}</script>
 
-{% with messages = get_flashed_messages() %}{% if messages %}<div class="snackbar" role="status"><span>{{ messages | join(" ") }}</span><button type="button" class="text" data-dismiss>Close</button></div>{% endif %}{% endwith %}
+{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
+<div class="snackbar" role="status">
+  <span>{% for category, message in messages %}{{ message }} {% endfor %}</span>
+  {% if can_undo and messages | selectattr(0, "equalto", "undo") | list %}
+  <form method="post" action="{{ url_for('console.undo_last') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="back" value="{{ request.full_path }}">
+    <button class="text inverse">Undo</button>
+  </form>
+  {% endif %}
+  <button type="button" class="text" data-dismiss>Close</button>
+</div>
+{% endif %}{% endwith %}
+
+<dialog class="dialog run-window" id="run-window" aria-labelledby="run-window-title"{% if chain and chain.status == "paused" %} data-open-on-load data-open-panel="{{ url_for('console.run_panel_html', kind='chain', record_id=chain.id) }}"{% endif %}>
+  <div class="run-window-head">
+    <h2 id="run-window-title">Runs</h2>
+    <button type="button" class="text" data-run-list hidden>All runs</button>
+    <button type="button" class="text" data-close>Close</button>
+  </div>
+  <ul class="run-list" data-run-rows hidden></ul>
+  <div class="run-window-panel" id="run-window-panel"></div>
+</dialog>
+<button type="button" class="run-pill" data-run-show hidden aria-haspopup="dialog"><span class="dot" data-pill-dot></span><span data-pill-text></span></button>
+<script type="application/json" id="runs-now" data-runs-url="{{ url_for('console.runs_list') }}" data-token="{{ token }}">{{ runs | tojson }}</script>
 
 <dialog id="confirm" class="dialog" aria-labelledby="confirm-text">
   <form method="dialog">
     <h2 id="confirm-text"></h2>
     <p id="confirm-detail" class="supporting"></p>
     <div class="actions">
-      <button value="cancel" class="text">Cancel</button>
+      <button value="cancel" id="confirm-cancel" class="text">Cancel</button>
       <button value="ok" id="confirm-button" class="filled">Run</button>
     </div>
   </form>

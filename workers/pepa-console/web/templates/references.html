@@ -25,6 +25,22 @@
   {% endif %}
 </section>
 
+<section class="card start" aria-labelledby="export-title">
+  <h2 class="title" id="export-title">Export references</h2>
+  <p class="supporting">The format of the file <strong>Export references</strong> gives, wherever papers are listed.</p>
+  <form class="run-form" method="post" action="{{ url_for('console.references_format') }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <fieldset class="field radio-field">
+      <legend>Format</legend>
+      <div class="check-row">
+        {% for value, each in formats.items() %}<label class="choice-chip"><input type="radio" name="format" value="{{ value }}"{% if value == export_format %} checked{% endif %}>{{ each.label }}</label>{% endfor %}
+      </div>
+      <small class="hint">Usual: BibTeX.</small>
+    </fieldset>
+    <div class="form-actions"><button class="tonal">Save</button></div>
+  </form>
+</section>
+
 {% if zotero.state != "connected" %}
 <dialog id="connect-zotero" class="dialog wide" aria-labelledby="connect-zotero-title"{% if checking %} data-open-on-load{% endif %}>
   <form method="get" action="{{ url_for('console.references_page') }}">

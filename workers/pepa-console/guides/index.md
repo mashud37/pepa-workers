@@ -41,8 +41,13 @@ on this computer. [Models](models.md) explains the choices.
 2. **Process items** opens for the new papers. Press **Run**: they are prepared, summarised and
    indexed for search, and each paper shows its progress.
 3. Click a finished paper's name to read its brief, its paragraph rundown and its quotes.
-4. **Explore** searches the papers, maps them into themes, answers questions about them and gathers notes on what the papers say about your points. Ticked items on **Library** can be added to a literature list.
-5. **Ideas** outlines an idea, sketches it in prose, gives feedback on an argument, checks a text for papers it misses and shows how papers in the library are structured.
+4. **Explore** searches the papers, or one list's papers, by their words, their meaning or a whole
+   text of yours, maps them into themes, and answers questions about them, as an answer or as notes on your points.
+5. **Develop** outlines an idea paragraph by paragraph, writes an outline out as a sketch, and checks
+   a text's argument and the papers it misses.
+
+Wherever papers are listed, tick them (Shift-click ticks a range) to ask about them, add them to a
+list or find papers like them. Every run shows in the chip at the bottom left, on every page.
 
 ## The workers
 

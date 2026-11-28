@@ -1,0 +1,53 @@
+{# The outline form on the Ask page: the idea, what it leans on, the cost, then Outline it; below it the outlines kept. #}
+{% import "_file_field.html" as files %}
+{% import "_run_form.html" as run with context %}
+{% include "_missing.html" %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
+{% if leaning_on %}
+<section class="card starting-from" aria-label="What the outline uses">
+  <p class="title">Outlining an argument from {{ leaning_on }}</p>
+  <p class="supporting">These are chosen under Notes below. Describe in a sentence or two what you want to argue; the outline builds the argument paragraph by paragraph and draws on them.</p>
+</section>
+{% endif %}
+<form class="run-form" method="post" action="{{ url_for('draft.outline_start') }}" enctype="multipart/form-data" data-cost-url="{{ url_for('draft.outline_estimate') }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  {{ run.uses(uses) }}
+  <label class="field wide"><span>Your idea</span><textarea name="pasted" rows="8" data-keep="develop/outline"></textarea></label>
+  {{ files.file_field("file", "Or a file (.md, .txt or .docx)", ".md,.txt,.docx") }}
+  {% if sources %}
+  <label class="field"><span>Or one you have</span>
+    <select name="source">
+      <option value="" data-detail="Use the text or file above">None</option>
+      {% for each in sources %}<option value="{{ each.key }}" data-detail="{{ each.when }}"{% if each.key == asked.source %} selected{% endif %}>{{ each.label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div class="fields">
+    {% with none_detail = "With none, the outline works from the idea alone", chosen_notes = asked.literature %}{% include "_notes_field.html" %}{% endwith %}
+    {{ run.fields([structure]) }}
+    <label class="field when-template"><span>Template</span>
+      {% if templates %}
+      <select name="template">
+        {% for each in templates %}<option value="{{ each.name }}" data-detail="{{ each.description }}"{% if each.name == asked.template %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <select name="template" disabled><option value="">No templates yet</option></select>
+      {% endif %}
+    </label>
+  </div>
+  <div class="run-models">{{ run.fields(run_models) }}</div>
+  {{ run.cost_line() }}
+  {{ run.run_button("Outline it") }}
+</form>
+</div>
+
+{% if outlines %}
+<h2 class="section-title">Earlier outlines</h2>
+<ul class="list file-list">
+  {% for each in outlines %}
+  <li class="row-item">
+    <a class="row-link" href="{{ url_for('draft.read_page', key=each.key) }}"><span class="file-name">{{ each.label }}</span><span class="meta">{{ each.when }}</span></a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

@@ -1,0 +1,9 @@
+{% if lists %}
+<label class="field">
+  <span>Look in</span>
+  <select name="within">
+    <option value="">The whole library</option>
+    {% for each in lists %}<option value="{{ each.name }}"{% if each.name == within %} selected{% endif %}>The list {{ each.name }} ({{ each.count }})</option>{% endfor %}
+  </select>
+</label>
+{% endif %}

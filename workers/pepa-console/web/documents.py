@@ -12,6 +12,15 @@ import markdown
 from web import paths
 
 GUIDES_FOLDER = Path(__file__).resolve().parent.parent / "guides"
+GUIDE_ORDER = [
+    "index",
+    "models",
+    "pepa-prep",
+    "pepa-sum",
+    "pepa-read",
+    "pepa-review",
+    "pepa-plan",
+]
 
 MARKDOWN_EXTENSIONS = [
     "tables",
@@ -67,8 +76,40 @@ def render_markdown(text):
 
     The workers indent nested lists by two spaces, so two spaces mark one level here too.
     """
-    safe = text.replace("<", "&lt;")
+    safe = space_lists(text.replace("<", "&lt;"))
     return markdown.markdown(safe, extensions=MARKDOWN_EXTENSIONS, tab_length=2)
+
+
+def inline_markdown(text):
+    """One short Markdown passage as HTML without its wrapping paragraph, for a sentence shown inside the page's own markup."""
+    html = render_markdown(text)
+    if html.startswith("<p>") and html.endswith("</p>") and html.count("<p>") == 1:
+        html = html[len("<p>"):-len("</p>")]
+    return html
+
+
+def starts_list(line):
+    """Whether a line opens a list item at the left margin: a dash, a star, or a number and a full stop."""
+    if line.startswith("- ") or line.startswith("* "):
+        return True
+    number, dot, _ = line.partition(". ")
+    return dot != "" and number.isdigit()
+
+
+def space_lists(text):
+    """Text with a blank line before each list that follows a line of plain text, since Markdown needs one there."""
+    lines = []
+    in_code = False
+    previous = ""
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        plain_before = previous.strip() != "" and not previous.startswith(" ") and not starts_list(previous)
+        if not in_code and starts_list(line) and plain_before:
+            lines.append("")
+        lines.append(line)
+        previous = line
+    return "\n".join(lines)
 
 
 def docx_text(path):
@@ -108,7 +149,11 @@ def document_view(path):
     if kind in ["markdown", "text", "json"] and stat.st_size > TEXT_LIMIT:
         view["cut"] = True
     if kind == "markdown":
-        view["html"] = render_markdown(path.read_text(encoding="utf-8", errors="replace")[:TEXT_LIMIT])
+        text = path.read_text(encoding="utf-8", errors="replace")[:TEXT_LIMIT]
+        first_line, _, rest = text.partition("\n")
+        if first_line.startswith("text_") and first_line.endswith(".md"):
+            text = rest
+        view["html"] = render_markdown(text)
     elif kind == "text":
         view["text"] = path.read_text(encoding="utf-8", errors="replace")[:TEXT_LIMIT]
     elif kind == "json":
@@ -250,10 +295,25 @@ def folder_listing(folder, inside, wanted, page):
 # ---- Guides ----
 
 def guide_names():
-    """The guide pages that exist, by file name without its ending, with the getting-started page first."""
+    """The guide pages that exist, by file name without its ending, in the order the work flows."""
     names = sorted(path.stem for path in GUIDES_FOLDER.glob("*.md"))
-    names.sort(key=lambda name: name != "index")
+    names.sort(key=guide_position)
     return names
+
+
+def guide_position(name):
+    """Where a guide sits in the side list: its place in GUIDE_ORDER, or after all of those."""
+    if name in GUIDE_ORDER:
+        return GUIDE_ORDER.index(name)
+    return len(GUIDE_ORDER)
+
+
+def guide_list():
+    """Every guide page as its name and its own first heading, in the order the side list shows them."""
+    entries = []
+    for name in guide_names():
+        entries.append({"name": name, "title": guide_page(name)["title"]})
+    return entries
 
 
 def guide_page(name):

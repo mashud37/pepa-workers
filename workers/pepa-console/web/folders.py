@@ -118,16 +118,57 @@ def papers_covered(stage):
     return covered
 
 
-def pipeline_summary():
-    """What the pipeline holds now: waiting PDFs, how many are prepared and summarised, and both indexes."""
+def prepared_stems():
+    """Every paper pepa-prep has prepared, by its PDF's name without .pdf, whether or not the PDF is still there.
+
+    The complete folder holds one file per prepared PDF; the chapter files stand in for papers prepared before it existed.
+    """
+    folder = paths.chosen("pepa-prep", "results")
+    stems = set()
+    if (folder / "complete").is_dir():
+        for name in names_here(folder / "complete"):
+            if name.startswith("text_") and name.endswith(".md"):
+                stems.add(name[len("text_"):-len(".md")])
+    if (folder / "text").is_dir():
+        for name in names_here(folder / "text"):
+            core = name[len("text_"):-len(".md")]
+            head, _, tail = core.rpartition("_")
+            chapter = head and tail.isdigit() and len(tail) == 2
+            if not name.startswith("text_") or core in stems or head in stems:
+                continue
+            stems.add(head if chapter else core)
+    return stems
+
+
+def library_names():
+    """Every item in the Library by its PDF name: each paper already prepared, each PDF waiting in the source folder,
+    and each copy removed after preparing, less the items the user removed. A source folder only adds; it never takes away.
+
+    Returns:
+        dict with "names"; "present", the PDFs in the source folder now; and "capped", true when its walk stopped early.
+    """
     waiting = matching_names(PDFS_WAITING)
-    removed = [name for name in paths.load_removed() if name not in waiting["names"]]
-    stems = [Path(name).stem for name in waiting["names"] + removed]
+    by_stem = {}
+    for name in waiting["names"]:
+        by_stem[Path(name).stem] = name
+    for name in paths.load_removed():
+        by_stem.setdefault(Path(name).stem, name)
+    for stem in prepared_stems():
+        by_stem.setdefault(stem, stem + ".pdf")
+    dropped = set(paths.load_dropped())
+    names = [name for name in by_stem.values() if name not in dropped]
+    return {"names": sorted(names, key=str.lower), "present": waiting["names"], "capped": waiting["capped"]}
+
+
+def pipeline_summary():
+    """What the Library holds now: its items, how many are prepared and summarised, and both indexes."""
+    library = library_names()
+    stems = [Path(name).stem for name in library["names"]]
     prepared = papers_covered(PREPARED)
     summarised = papers_covered(SUMMARISED)
     return {
-        "pdfs": len(waiting["names"]) + len(removed),
-        "pdfs_capped": waiting["capped"],
+        "item_count": len(library["names"]),
+        "items_capped": library["capped"],
         "prepared": sum(1 for stem in stems if stem in prepared),
         "summarised": sum(1 for stem in stems if stem in summarised),
         "search_index": index_built(SEARCH_INDEX),

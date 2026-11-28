@@ -1,0 +1,51 @@
+{# The form for checking a draft on the Ask page: the text, what to check, the models, the cost, then Check it; below it the reports kept. #}
+{% import "_file_field.html" as files %}
+{% import "_run_form.html" as run with context %}
+{% include "_missing.html" %}
+<div class="gate-body"{% if missing %} inert{% endif %}>
+<form class="run-form" method="post" action="{{ url_for('draft.check_start') }}" enctype="multipart/form-data" data-cost-url="{{ url_for('draft.check_estimate') }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  {{ run.uses(uses) }}
+  <label class="field wide"><span>Your draft</span><textarea name="pasted" rows="8" data-keep="develop/check"></textarea></label>
+  {{ files.file_field("file", "Or a file (.md, .txt or .docx)", ".md,.txt,.docx") }}
+  {% if sources %}
+  <label class="field"><span>Or one you have</span>
+    <select name="source">
+      <option value="" data-detail="Use the text or file above">None</option>
+      {% for each in sources %}<option value="{{ each.key }}" data-detail="{{ each.when }}"{% if each.key == asked.source %} selected{% endif %}>{{ each.label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {{ run.fields([fields.checks]) }}
+
+  <fieldset class="checks-field model-group">
+    <legend>For the literature</legend>
+    <small class="hint">Used only when the literature is ticked.</small>
+    {% if not missing %}{% with missing = literature_missing %}{% include "_missing.html" %}{% endwith %}{% endif %}
+    <div class="fields">
+      {{ run.fields([fields.papers, fields.per_section]) }}
+    </div>
+    {{ run.fields([fields.read]) }}
+  </fieldset>
+
+  <fieldset class="checks-field model-group">
+    <legend>Model for the argument</legend>
+    <div class="run-models">{{ run.fields(argument_models) }}</div>
+  </fieldset>
+  <fieldset class="checks-field model-group">
+    <legend>Model for the literature</legend>
+    <div class="run-models">{{ run.fields(literature_models) }}</div>
+  </fieldset>
+  {{ run.cost_line() }}
+  {{ run.run_button("Check it") }}
+</form>
+</div>
+
+{% if checks %}
+<h2 class="section-title">Earlier reports</h2>
+<ul class="list file-list">
+  {% for each in checks %}
+  <li class="row-item"><a class="row-link" href="{{ url_for('draft.read_page', key=each.key) }}"><span class="file-name">{{ each.title }}</span><span class="meta">{{ each.parts }} · {{ each.when }}</span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}

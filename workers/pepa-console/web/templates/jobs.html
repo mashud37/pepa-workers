@@ -8,11 +8,11 @@
     <input type="hidden" name="token" value="{{ token }}">
     <label class="field">
       <span>Keep finished jobs in this list for</span>
-      <select name="keep_days">
+      <select name="keep_days" data-submit-on-change>
         {% for days, label in keep_choices.items() %}<option value="{{ days }}"{% if days == keep_days %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    <button class="tonal">Save</button>
+    <noscript><button class="tonal">Save</button></noscript>
   </form>
 </div>
 <div data-region{% if refresh %} data-live="3000"{% endif %}>
@@ -21,6 +21,7 @@
 <div class="empty">
   <h2>Nothing has run yet</h2>
   <p class="supporting">Anything you start appears here with a live log.</p>
+  <a class="button tonal" href="{{ url_for('console.library') }}">Go to the Library</a>
 </div>
 {% endif %}
 
@@ -28,8 +29,8 @@
 <div class="list">
   {% for job in jobs %}
   <a class="row-item" href="{{ url_for('console.job_page', job_id=job.id) }}">
-    <span class="dot dot-{{ job.status }}"></span>
-    <span class="name">{{ job.app }} {{ job.command }}</span>
+    <span class="status status-{{ job.status }}">{{ job.label }}</span>
+    <span class="name">{{ job.title if job.title is defined else job.app ~ " " ~ job.command }}</span>
     <span class="supporting">{{ job.last_line }}</span>
     <span class="meta">{{ job.started_at }} · {{ job.elapsed }}</span>
     {{ icon.arrow() }}

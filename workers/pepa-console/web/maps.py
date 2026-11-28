@@ -1,9 +1,9 @@
 """Read the field maps pepa-review writes as theme cards and theme pages.
-The Map tab under Explore shows them and starts new maps.
+The Map page shows them and starts new maps.
 """
 from pathlib import Path
 
-from web import connections, paths
+from web import connections, names, options, paths
 
 MAP_KINDS = [
     {"prefix": "corpus_map_", "label": "Everything"},
@@ -13,6 +13,19 @@ MAP_KINDS = [
 GIST_LENGTH = 260
 # pepa-review maps a theme in detail only from this many papers (its MAP_SMALLEST).
 DETAIL_SMALLEST = 6
+# The drawing has this many colours a reader can tell apart; themes are numbered largest first, so the largest get them.
+COLOURED_THEMES = 8
+GROUP_CHOICES = {
+    "themes": "Themes",
+    "citations": "Citations (who cites whom)",
+    "both": "Both",
+}
+GROUPING_WORDS = {
+    "themes": "grouped by themes",
+    "citations": "grouped by who cites whom",
+    "both": "grouped by themes and citations",
+}
+DEFAULT_STORE_KEY = "default_map"
 
 
 def results_folder():
@@ -29,24 +42,30 @@ def kind_of(file_name):
 
 
 def all_maps():
-    """Every map pepa-review has written, newest first, with what it covers and how many themes it found."""
+    """Every map pepa-review has written, the default map first and then newest first, with what it covers and how many themes it found."""
     folder = results_folder()
     if not folder.is_dir():
         return []
+    pinned = options.load_store().get(DEFAULT_STORE_KEY, "")
     found = []
     for path in sorted(folder.glob("*_map_*.json"), key=lambda path: path.stat().st_mtime, reverse=True):
         kind = kind_of(path.name)
         if kind is None:
             continue
-        field_map = connections.load_json(path)
+        try:
+            field_map = connections.load_json(path)
+        except ValueError:
+            continue
         found.append({
             "file": path.name,
-            "title": field_map["title"],
+            "title": names.name_of("map:" + path.name, field_map["title"]),
             "kind": kind["label"],
             "generated": field_map["generated"],
             "themes": len(field_map["threads"]),
             "papers": field_map["total_works"],
+            "default": path.name == pinned,
         })
+    found.sort(key=lambda each: not each["default"])
     return found
 
 
@@ -57,6 +76,7 @@ def load_map(name):
         return None
     field_map = dict(connections.load_json(path))
     field_map["file"] = path.name
+    field_map["title"] = names.name_of("map:" + path.name, field_map["title"])
     return field_map
 
 
@@ -77,12 +97,50 @@ def theme_cards(field_map):
             "gist": gist(thread.get("discussion", "")),
             "papers": len(thread["bases"]),
             "shared": len(thread["also_bases"]),
+            "colour": theme_colour(thread["id"]),
         })
     return cards
 
 
+def theme_colour(theme_id):
+    """Which of the drawing's colours a theme gets: its own number for the largest themes, 0 (grey) for the rest."""
+    if theme_id <= COLOURED_THEMES:
+        return theme_id
+    return 0
+
+
+def drawing(field_map):
+    """A map's papers as dots for the drawing, or None for a map saved without places.
+
+    Returns:
+        dict with "points", each a paper's "stem", "name", "x", "y", "size" (0 at the edge of its
+        theme to 1 at the middle) and "theme" (0 for a paper in no theme), and "themes", each a
+        theme's "id", "name" and "colour".
+    """
+    places = field_map.get("places")
+    if not places:
+        return None
+    theme_of = {}
+    themes = []
+    for thread in field_map["threads"]:
+        themes.append({"id": thread["id"], "name": thread["name"], "colour": theme_colour(thread["id"])})
+        for base in thread["bases"]:
+            theme_of[base] = thread["id"]
+    points = []
+    for stem, place in places.items():
+        points.append({
+            "stem": stem,
+            "name": connections.named(stem)["name"],
+            "x": place[0],
+            "y": place[1],
+            "size": place[2],
+            "theme": theme_of.get(stem, 0),
+        })
+    return {"points": points, "themes": themes}
+
+
 def named_papers(bases):
-    """Paper names as title and authors, sorted by authors."""
+    """Papers by their names, sorted by authors."""
     papers = [connections.named(base) for base in bases]
     return sorted(papers, key=lambda paper: paper["authors"].lower())
 
@@ -144,9 +202,34 @@ def parent_map(field_map):
     return Path(source).with_suffix(".json").name
 
 
-def newest_corpus_map():
-    """The file name of the newest map of everything, or "" when there is none yet."""
-    for each in all_maps():
-        if each["kind"] == MAP_KINDS[0]["label"]:
+def has_citation_links():
+    """True when the citation lookup found at least one paper that cites another, which grouping by citations needs."""
+    for facts in connections.citation_facts().values():
+        if facts.get("cites"):
+            return True
+    return False
+
+
+def default_map():
+    """The file name of the map that opens first: the one set as default, else the newest map of everything, else the newest map, else ""."""
+    every_map = all_maps()
+    for each in every_map:
+        if each["default"] or each["kind"] == MAP_KINDS[0]["label"]:
             return each["file"]
+    if every_map:
+        return every_map[0]["file"]
     return ""
+
+
+def set_default_map(name, wanted):
+    """Make a map the one that opens first, or, when wanted is False, go back to the newest map of everything.
+
+    Raises:
+        ValueError: there is no such map.
+    """
+    if wanted and load_map(name) is None:
+        raise ValueError("There is no such map.")
+    with paths.WRITE_LOCK:
+        store = options.load_store()
+        store[DEFAULT_STORE_KEY] = Path(name).name if wanted else ""
+        options.save_store(store)

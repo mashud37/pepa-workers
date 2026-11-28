@@ -2,7 +2,7 @@
 {% block title %}Workers · Settings · pepa{% endblock %}
 {% block content %}
 {% include "_settings_tabs.html" %}
-<p class="supporting section-note">Each worker on its own: its commands, folders and settings, for when the Library, Explore and Ideas pages are not enough.</p>
+<p class="supporting section-note">Each worker on its own: its commands, folders and settings, for when the Library, Search, Map and Ask pages are not enough.</p>
 <div class="grid">
   {% for app in apps %}
   <a class="card" href="{{ url_for('console.app_page', name=app.name) }}">

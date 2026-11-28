@@ -1,19 +1,19 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icon %}
-{% block title %}{{ name.title }} · pepa{% endblock %}
+{% block title %}{{ name.name }} · pepa{% endblock %}
 {% block content %}
 <nav class="crumbs-nav" aria-label="Breadcrumb">
   <ol>
     {% if back_label %}<li><a href="{{ back }}">{{ back_label }}</a></li>{% else %}<li><a href="{{ url_for('console.library') }}">Library</a></li>{% endif %}
-    {% if view.book %}<li><a href="{{ url_for('explore.paper_page', stem=view.book, back=back) }}">{{ book_name.title }}</a></li>{% endif %}
-    <li aria-current="page">{{ name.title }}</li>
+    {% if view.book %}<li><a href="{{ url_for('explore.paper_page', stem=view.book, back=back) }}">{{ book_name.name }}</a></li>{% endif %}
+    <li aria-current="page">{{ name.name }}</li>
   </ol>
 </nav>
 
 <div class="page-head">
   <div class="heading">
-    <h1 class="document-title">{% if facts and facts.title %}{{ facts.title }}{% else %}{{ name.title }}{% endif %}</h1>
-    <p class="supporting">{% if facts and facts.authors %}{{ facts.authors[:3] | join(", ") }}{% if facts.authors | length > 3 %} et al.{% endif %}{% else %}{{ name.authors }}{% endif %}{% if facts and facts.year %} · {{ facts.year }}{% endif %}{% if facts and facts.venue %} · {{ facts.venue }}{% endif %}</p>
+    <h1 class="document-title">{{ name.name }}</h1>
+    <p class="supporting">{% if facts and facts.title %}{{ facts.title }}{% elif name.title not in name.name %}{{ name.title }}{% endif %}{% if facts and facts.venue %} · {{ facts.venue }}{% endif %}</p>
   </div>
   <div class="actions">
     <button type="button" class="tonal" data-open="add-to-list">{{ icon.plus() }}Add to a list</button>
@@ -52,7 +52,11 @@
     {% endif %}
   </div>
 
-  <aside class="paper-side" aria-label="Connections">
+  <aside class="paper-side" aria-label="Ask and connections">
+    <section class="card side-card" aria-labelledby="ask-title">
+      <h2 class="title" id="ask-title">Ask about this paper</h2>
+      {% include "_ask_form.html" %}
+    </section>
     {% if view.chapters %}
     <section class="card side-card">
       <h2 class="title">Chapters</h2>
@@ -70,7 +74,7 @@
       {% elif related %}
       <ul class="side-list">
         {% for paper in related %}
-        <li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>
+        <li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.name }}</a></li>
         {% endfor %}
       </ul>
       {% else %}
@@ -91,18 +95,18 @@
     <section class="card side-card">
       <h2 class="title">Citations</h2>
       <p class="supporting">{% if facts.year %}{{ facts.year }}{% endif %}{% if facts.venue %}, {{ facts.venue }}{% endif %}</p>
-      <p class="meta">Cited {{ "{:,}".format(facts.cited_by_count) }} times on OpenAlex{% if facts.doi %} · <a href="https://doi.org/{{ facts.doi }}" target="_blank" rel="noopener">DOI<span class="visually-hidden"> (new tab)</span></a>{% endif %}</p>
+      <p class="meta">{% if facts.cited_by_count is number %}Cited by {{ "{:,}".format(facts.cited_by_count) }} on OpenAlex{% else %}Cited by: not known{% endif %}{% if facts.doi %} · <a href="https://doi.org/{{ facts.doi }}" target="_blank" rel="noopener">DOI<span class="visually-hidden"> (new tab)</span></a>{% endif %}</p>
       {% if facts.found_through %}<p class="meta">Found by: {{ facts.found_through }}</p>{% endif %}
       {% if facts.cites %}
       <h3 class="side-subtitle">Cites in your library</h3>
       <ul class="side-list">
-        {% for paper in facts.cites %}<li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>{% endfor %}
+        {% for paper in facts.cites %}<li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
       {% if facts.cited_by %}
       <h3 class="side-subtitle">Cited by in your library</h3>
       <ul class="side-list">
-        {% for paper in facts.cited_by %}<li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.title }}</a><span class="meta">{{ paper.authors }}</span></li>{% endfor %}
+        {% for paper in facts.cited_by %}<li><a href="{{ url_for('explore.paper_page', stem=paper.stem, back=back) }}">{{ paper.name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
     </section>

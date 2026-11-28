@@ -21,7 +21,7 @@
         <button class="text">{% if row.deep %}Stop scanning sub-folders{% else %}Scan {{ "{:,}".format(row.deeper) }}{% if row.capped %}+{% endif %} in sub-folders{% endif %}</button>
       </form>
       {% endif %}
-      <button type="button" class="text" data-pick data-app="{{ app.name }}" data-slot="{{ row.slot }}" data-path="{{ row.path }}" data-label="{{ app.name }}: {{ row.label | lower }}">Change</button>
+      <button type="button" class="text" data-pick-folder data-app="{{ app.name }}" data-slot="{{ row.slot }}" data-path="{{ row.path }}" data-label="{{ app.name }}: {{ row.label | lower }}">Change</button>
       <form method="post" action="{{ url_for('console.folders_open') }}">
         <input type="hidden" name="token" value="{{ token }}">
         <input type="hidden" name="path" value="{{ row.path }}">
@@ -32,11 +32,7 @@
 {% endmacro %}
 
 {% include "_settings_tabs.html" %}
-<div class="page-head">
-  <div class="heading">
-    <p class="supporting">Where each worker reads and writes. A folder you link is only ever read: nothing in it is written, moved or renamed.</p>
-  </div>
-</div>
+<p class="supporting section-note">Where each worker reads and writes. A folder you link is only ever read: nothing in it is written, moved or renamed.</p>
 
 <h2 class="section-title">Project folder</h2>
 <div class="list">
@@ -45,7 +41,7 @@
     <span class="role">Writes</span>
     <span class="supporting mono">{{ project }}</span>
     <div class="actions">
-      <button type="button" class="text" data-pick data-app="" data-slot="project" data-path="{{ project }}" data-label="Project folder">Change</button>
+      <button type="button" class="text" data-pick-folder data-app="" data-slot="project" data-path="{{ project }}" data-label="Project folder">Change</button>
       <form method="post" action="{{ url_for('console.folders_open') }}">
         <input type="hidden" name="token" value="{{ token }}">
         <input type="hidden" name="path" value="{{ project }}">
@@ -72,12 +68,12 @@
 
 <p class="meta footnote">Settings are kept in <span class="mono">{{ settings_folder }}</span></p>
 
-<dialog id="pick" class="dialog wide" data-browse="{{ url_for('console.folders_browse') }}">
+<dialog id="pick" class="dialog wide" aria-labelledby="pick-title" data-browse="{{ url_for('console.folders_browse') }}">
   <form method="post" action="{{ url_for('console.folders_set') }}">
     <input type="hidden" name="token" value="{{ token }}">
     <input type="hidden" name="app" data-pick-app>
     <input type="hidden" name="slot" data-pick-slot>
-    <h2 data-pick-title>Choose a folder</h2>
+    <h2 id="pick-title" data-pick-title>Choose a folder</h2>
     <div class="crumbs">
       <button type="button" class="text" data-pick-up hidden>{{ icon.back() }}Up</button>
       <span class="mono" data-pick-here></span>

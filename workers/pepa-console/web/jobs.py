@@ -52,6 +52,31 @@ KEEP_DAYS = 30
 READ_BYTES = 4096
 # Asks a child to announce each item it starts and finishes, which the run panel lists.
 ITEM_EVENTS = {"PEPA_ITEM_EVENTS": "on"}
+ITEM_PREFIX = "pepa-item: "
+# What each command's run is called in the run chip and the run window, unless the page that starts it names it.
+RUN_LABELS = {
+    "pepa-prep extract": "Prepare PDFs",
+    "pepa-sum summarize": "Summarise",
+    "pepa-sum batches": "Collect summaries from a batch",
+    "pepa-read index": "Update search index",
+    "pepa-review index": "Update review index",
+    "pepa-review biblio": "Look up citations",
+    "pepa-review ask": "Ask",
+    "pepa-review review": "Ask: notes",
+    "pepa-review gaps": "Check a text: literature",
+    "pepa-review similar": "Search by document",
+    "pepa-review map": "Map",
+    "pepa-review threadmap": "Map a theme in detail",
+    "pepa-review place": "Draw a map",
+    "pepa-plan outline": "Outline",
+    "pepa-plan review": "Check a text: argument",
+}
+CHAIN_LABEL = "Library run"
+# Values a Library step runs with that its estimate before the step leaves out.
+NOT_ESTIMATED = [
+    "--approve-cost",
+    "--wait",
+]
 
 JOBS = {}
 CHAINS = {}
@@ -83,7 +108,7 @@ def form_flags(command, values):
             continue
         if field["type"] == "int" and not raw.isdigit():
             raise ValueError(f"{name} must be a whole number.")
-        if field["type"] == "dollars" and not raw.replace(".", "", 1).isdigit():
+        if field["type"] == "dollars" and raw != "inf" and not raw.replace(".", "", 1).isdigit():
             raise ValueError(f"{name} must be an amount in dollars, like 2.50.")
         if field["type"] == "choice" and raw not in field["choices"]:
             raise ValueError(f"{name} must be one of {', '.join(field['choices'])}.")
@@ -94,16 +119,19 @@ def form_flags(command, values):
     return positionals + flags
 
 
-def start_job(app_name, command_name, values, extra_environment=None):
+def start_job(app_name, command_name, values, extra_environment=None, about=None):
     """Start one child command in the background and return its job id.
 
     Args:
         values: submitted form fields, keyed by flag or positional name.
         extra_environment: variables for this run only, such as the list of papers it works on.
+        about: what the run chip says of it: "label", "result_url" (the page its result opens on),
+            and "chain" (the Library run it is a step of, whose chip entry stands for it).
 
     Raises:
         ValueError: the command is unknown, runs only in a terminal, or the form is invalid.
     """
+    about = about or {}
     app = get_app(app_name)
     command = get_command(app_name, command_name)
     if app is None or command is None:
@@ -136,6 +164,9 @@ def start_job(app_name, command_name, values, extra_environment=None):
             "lines": [],
             "partial": "",
             "dismissed": False,
+            "label": about.get("label") or RUN_LABELS.get(f"{app_name} {command_name}", f"{app_name} {command_name}"),
+            "result_url": about.get("result_url", ""),
+            "chain": about.get("chain", ""),
         }
         PROCESSES[job_id] = process
         watcher = threading.Thread(target=watch_job, args=(job_id,), daemon=True)
@@ -268,6 +299,7 @@ def summary_row(job):
         "app": job["app"],
         "command": job["command"],
         "shown": job["shown"],
+        "title": job.get("label") or f"{job['app']} {job['command']}",
         "status": job["status"],
         "label": STATUS_LABEL[job["status"]],
         "started_at": started_text(job),
@@ -326,18 +358,18 @@ def json_reply(app_name, command_name, flags, extra_environment=None):
     """Run a command that prints one JSON line and stops soon after, and return what it printed.
 
     Returns:
-        the printed dict, or {"no_reply": why} in plain words when the command gave none.
+        the printed dict or list, or {"no_reply": why} in plain words when the command gave none.
     """
     app = get_app(app_name)
     argv = build_argv(get_command(app_name, command_name), flags)
     environment = job_environment(app_name)
     environment.update(extra_environment or {})
     try:
-        done = subprocess.run(argv, cwd=str(app.path), env=environment, capture_output=True, text=True, encoding="utf-8", timeout=ESTIMATE_SECONDS)
+        done = subprocess.run(argv, cwd=str(app.path), env=environment, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=ESTIMATE_SECONDS)
     except subprocess.TimeoutExpired:
         return {"no_reply": f"{app_name} did not answer within {ESTIMATE_SECONDS // 60} minutes."}
     for line in reversed(done.stdout.splitlines()):
-        if line.startswith("{"):
+        if line.startswith("{") or line.startswith("["):
             return json.loads(line)
     for line in reversed(done.stderr.splitlines()):
         said = line.strip().lstrip(STATUS_SYMBOLS).strip()
@@ -360,6 +392,88 @@ def shown_job(app_name, command_name):
     if row is None or row["status"] == "cancelled" or JOBS[row["id"]]["dismissed"]:
         return None
     return row
+
+
+def shown_job_writing(app_name, command_name, name):
+    """The newest job for one command that its page still shows and that writes the file `name`, or None; an empty name has none."""
+    if not name:
+        return None
+    job = shown_job(app_name, command_name)
+    if job is None or name not in job["shown"]:
+        return None
+    return job
+
+
+def item_count(lines):
+    """How far a run's own item list has got, such as "37 of 99", from the item events in its log, or "" without any."""
+    total = 0
+    finished = 0
+    for line in lines:
+        if not line.startswith(ITEM_PREFIX):
+            continue
+        state = line[len(ITEM_PREFIX):].partition(" | ")[0]
+        if state == "total":
+            total = int(line[len(ITEM_PREFIX):].split(" | ")[1] or 0)
+            finished = 0
+        elif state in ("ok", "failed"):
+            finished += 1
+    if not total:
+        return ""
+    return f"{finished:,} of {total:,}"
+
+
+def last_words(lines):
+    """A run's latest plain line, without status symbols or item events, for the run chip."""
+    for line in reversed(lines):
+        text = line.strip().lstrip(STATUS_SYMBOLS + "─ ").strip()
+        if text and not line.startswith(ITEM_PREFIX):
+            return text
+    return ""
+
+
+def run_row(kind, record, lines):
+    """One run as the run chip and the run window list it."""
+    url_part = "jobs" if kind == "job" else "chains"
+    return {
+        "kind": kind,
+        "id": record["id"],
+        "label": record.get("label") or CHAIN_LABEL,
+        "status": record["status"],
+        "status_label": STATUS_LABEL[record["status"]],
+        "count": item_count(lines),
+        "now": last_words(lines),
+        "result_url": record.get("result_url", ""),
+        "panel_url": f"/runs/{kind}/{record['id']}/panel",
+        "close_url": f"/{url_part}/{record['id']}/dismiss",
+    }
+
+
+def chain_lines(chain):
+    """Every log line of a Library run, its steps' lines one after another; the caller holds LOCK."""
+    lines = []
+    for step in chain["steps"]:
+        if step["job_id"] in JOBS:
+            lines.extend(JOBS[step["job_id"]]["lines"])
+    return lines
+
+
+def run_rows():
+    """Every run the chip shows, newest first: those running, and those that ended in this session and are not closed.
+
+    A job that is a step of a Library run is shown through that run.
+    """
+    rows = []
+    with LOCK:
+        for chain in CHAINS.values():
+            if chain["dismissed"] or chain["started"] == 0.0:
+                continue
+            rows.append(run_row("chain", chain, chain_lines(chain)))
+        for job in JOBS.values():
+            if job["dismissed"] or job.get("chain") or job["kind"] == "service" or job["started"] == 0.0:
+                continue
+            rows.append(run_row("job", job, job["lines"]))
+    rows.sort(key=lambda row: (row["status"] != "running", -int(row["id"])))
+    return rows
 
 
 def shown_chain():
@@ -447,18 +561,33 @@ def continue_chain(chain_id, approve):
     threading.Thread(target=run_chain, args=(chain_id,), daemon=True).start()
 
 
+def step_dollars(estimate):
+    """What a worker's estimate says a step costs: Summarise's usual way of running, else its dollars, else the paid title search's ceiling."""
+    if "cost" in estimate:
+        return estimate["cost"][estimate["auto"]]
+    if "dollars" in estimate:
+        return estimate["dollars"]
+    return estimate.get("paid_upto")
+
+
 def cost_question(step, extra):
     """What to ask before a paid step whose estimate now tops the amount approved, or None to go ahead.
 
-    The steps before it can add papers, such as a book prepared into chapters.
+    The steps before it can add papers, such as a book prepared into chapters. A step approved
+    without a ceiling goes ahead without asking.
     """
     approved = step["values"].get("--approve-cost", "")
-    if not approved:
+    if not approved or approved == "inf":
         return None
-    estimate = json_reply(step["app"], step["command"], ["--estimate"], extra)
+    asked = {}
+    for name, value in step["values"].items():
+        if name not in NOT_ESTIMATED:
+            asked[name] = value
+    flags = form_flags(get_command(step["app"], step["command"]), asked) + ["--estimate"]
+    estimate = json_reply(step["app"], step["command"], flags, extra)
     if "no_reply" in estimate:
         return None
-    cost = estimate["cost"][estimate["auto"]]
+    cost = step_dollars(estimate)
     if cost is None or cost <= float(approved):
         return None
     items = f"{estimate['papers']:,} items"
@@ -468,47 +597,60 @@ def cost_question(step, extra):
     return {"cost": cost, "text": text}
 
 
+def run_step(chain_id, number):
+    """Run step `number` of a Library run to its end and return how it ended: "ok", "paused", "failed" or "cancelled".
+
+    A step that cannot be prepared or started is marked failed and says why.
+    """
+    step = CHAINS[chain_id]["steps"][number]
+    try:
+        extra = dict(step.get("environment", {}))
+        if step["only"] is not None:
+            extra["PEPA_ONLY_FILE"] = str(paths.only_list_for(step["app"], step["only"], f"chain{chain_id}"))
+        question = cost_question(step, extra)
+    except (OSError, ValueError, KeyError) as error:
+        with LOCK:
+            step["status"] = "failed"
+            step["error"] = f"Could not start: {error}"
+        return "failed"
+    if question is not None:
+        with LOCK:
+            step["status"] = "paused"
+            CHAINS[chain_id]["question"] = question["text"]
+            CHAINS[chain_id]["asking"] = question["cost"]
+        return "paused"
+    try:
+        job_id = start_job(step["app"], step["command"], step["values"], extra, {"label": step["label"], "chain": chain_id})
+    except ValueError as error:
+        with LOCK:
+            step["status"] = "failed"
+            step["error"] = str(error)
+        return "failed"
+    with LOCK:
+        step["job_id"] = job_id
+        step["status"] = "running"
+    save_record("chain", CHAINS[chain_id])
+    WATCHERS[job_id].join()
+    with LOCK:
+        step["status"] = JOBS[job_id]["status"]
+    return step["status"]
+
+
 def run_chain(chain_id):
     """Start each unfinished step once the one before it has succeeded; any other ending skips the rest.
 
-    A paid step that would now cost more than approved pauses the run until the user approves or closes it.
+    A paid step that would now cost more than approved pauses the run, and the steps after it wait, until the user approves or closes it.
     """
     outcome = "ok"
     save_record("chain", CHAINS[chain_id])
-    for step in CHAINS[chain_id]["steps"]:
+    for number, step in enumerate(CHAINS[chain_id]["steps"]):
         if step["status"] == "ok" or outcome == "paused":
             continue
         if outcome != "ok":
             with LOCK:
                 step["status"] = "skipped"
             continue
-        extra = dict(step.get("environment", {}))
-        if step["only"] is not None:
-            extra["PEPA_ONLY_FILE"] = str(paths.only_list_for(step["app"], step["only"], f"chain{chain_id}"))
-        question = cost_question(step, extra)
-        if question is not None:
-            with LOCK:
-                step["status"] = "paused"
-                CHAINS[chain_id]["question"] = question["text"]
-                CHAINS[chain_id]["asking"] = question["cost"]
-            outcome = "paused"
-            continue
-        try:
-            job_id = start_job(step["app"], step["command"], step["values"], extra)
-        except ValueError as error:
-            with LOCK:
-                step["status"] = "failed"
-                step["error"] = str(error)
-            outcome = "failed"
-            continue
-        with LOCK:
-            step["job_id"] = job_id
-            step["status"] = "running"
-        save_record("chain", CHAINS[chain_id])
-        WATCHERS[job_id].join()
-        with LOCK:
-            step["status"] = JOBS[job_id]["status"]
-            outcome = step["status"]
+        outcome = run_step(chain_id, number)
     with LOCK:
         CHAINS[chain_id]["status"] = outcome
         CHAINS[chain_id]["ended"] = time.monotonic()

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from registry import ROOT
@@ -26,8 +27,6 @@ PLACES = [
     {"app": "pepa-plan", "slot": "corpus", "role": "reads", "label": "Summaries", "variable": "PEPAPLAN_CORPUS_DIR", "default": "pepa-sum/output"},
     {"app": "pepa-plan", "slot": "drafts", "role": "reads", "label": "Ideas and drafts", "variable": "PEPAPLAN_INPUT_DIR", "default": "pepa-plan/input"},
     {"app": "pepa-plan", "slot": "results", "role": "writes", "label": "Outlines", "variable": "PEPAPLAN_OUTPUT_DIR", "default": "pepa-plan/output"},
-    {"app": "pepa-draft", "slot": "drafts", "role": "reads", "label": "Outlines and notes", "variable": "PEPADRAFT_INPUT_DIR", "default": "pepa-draft/input"},
-    {"app": "pepa-draft", "slot": "results", "role": "writes", "label": "Sketches", "variable": "PEPADRAFT_OUTPUT_DIR", "default": "pepa-draft/output"},
 ]
 
 # The only folders that can be read with their sub-folders: the two apps that read
@@ -45,6 +44,7 @@ OPEN_COMMAND = {
 FOLDERS_FILE_NAME = "folders.json"
 EXCLUDED_FILE_NAME = "excluded.json"
 REMOVED_FILE_NAME = "removed-pdfs.json"
+DROPPED_FILE = Path("pepa-console") / "removed-items.json"
 EXCLUDING_APPS = [
     "pepa-prep",
     "pepa-sum",
@@ -52,6 +52,9 @@ EXCLUDING_APPS = [
 ]
 DRIVE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 MAX_ENTRIES = 500
+# Held by every write of a settings file, and by each read-change-write of one, so two pages never lose each other's change.
+# Re-entrant, because a read-change-write holds it while it calls write_json.
+WRITE_LOCK = threading.RLock()
 
 
 # ---- The store ----
@@ -84,11 +87,7 @@ def load_store():
 
 def save_store(store):
     """Write the store through a temporary file, so a crash never leaves half a file behind."""
-    path = store_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(store, indent=2), encoding="utf-8")
-    os.replace(temporary, path)
+    write_json(store_file(), store)
 
 
 def excluded_file():
@@ -108,6 +107,27 @@ def load_removed():
     return json.loads(removed_file().read_text(encoding="utf-8"))
 
 
+def dropped_file():
+    """Where the items the user removed from the Library are remembered, in the project they belong to."""
+    return project_folder() / DROPPED_FILE
+
+
+def load_dropped():
+    """The items the user removed from the Library, by their PDF name."""
+    if not dropped_file().exists():
+        return []
+    return json.loads(dropped_file().read_text(encoding="utf-8"))
+
+
+def set_dropped(name, wanted):
+    """Take an item out of the Library (wanted True) or bring it back."""
+    with WRITE_LOCK:
+        names = [each for each in load_dropped() if each != name]
+        if wanted:
+            names.append(name)
+        write_json(dropped_file(), sorted(names))
+
+
 def own_pdf_folder():
     """True when the PDFs to prepare sit in pepa-prep's own folder, holding copies the console made."""
     place = find_place("pepa-prep", "sources")
@@ -124,14 +144,15 @@ def load_excluded():
 
 def set_excluded(names, app_name, wanted):
     """Set these PDF names aside from one app's stage, or bring them back when wanted is false."""
-    lists = load_excluded()
-    kept = set(lists[app_name])
-    if wanted:
-        kept.update(names)
-    else:
-        kept.difference_update(names)
-    lists[app_name] = sorted(kept)
-    write_json(excluded_file(), lists)
+    with WRITE_LOCK:
+        lists = load_excluded()
+        kept = set(lists[app_name])
+        if wanted:
+            kept.update(names)
+        else:
+            kept.difference_update(names)
+        lists[app_name] = sorted(kept)
+        write_json(excluded_file(), lists)
 
 
 def prepared_names(stem):
@@ -192,11 +213,15 @@ def exclude_list_for(app_name):
 
 
 def write_json(path, value):
-    """Write a JSON file through a temporary file, so a crash never leaves half a file behind."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    os.replace(temporary, path)
+    """Write a JSON file through a temporary file, so a crash never leaves half a file behind.
+
+    One write at a time, since two pages can save the same file together.
+    """
+    with WRITE_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
 
 
 # ---- Which folder an app uses ----

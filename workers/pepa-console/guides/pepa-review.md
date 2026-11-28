@@ -1,34 +1,37 @@
 # pepa-review
 
-Works with the papers pepa-sum has summarised: maps how a field falls into themes, answers
-questions about it, gathers notes on what the literature says about your points, finds work a text is missing, and
-looks papers up on OpenAlex for their citations. It needs a key for its model and an embedding
-model, both chosen on **Models**.
+Works with the papers pepa-sum has summarised: finds papers by meaning, maps how a field falls into
+themes, answers questions about chosen papers, gathers notes on what they say about your points,
+finds work a text is missing, and looks up each paper's citation details. It needs a model, and an
+embedding model for the index, both chosen on **Models**.
 
 ## How it works
 
-Every brief is turned into a vector that captures its meaning, and stored in an index. Each task
-finds the closest papers by meaning and by keyword, and a language model names each theme, answers
-the question, writes the notes or explains each gap. Every result is kept, and shows its cost
-before it runs.
+Every brief is turned into a vector that captures its meaning, and stored in an index. A question
+about papers you name reads those papers, every one of them, in the parts you tick: the brief, the
+paragraph rundown, the quotes or the full text. Only a question about the whole library searches
+the index for the closest papers. A language model then answers, writes the notes, names each theme
+or explains each gap, and cites each paper by its authors and year. Every result is kept, and shows
+its cost and size before it runs.
 
 ## Use it
 
 1. **Update review index** on **Library** builds the index; run it again after new papers are
    summarised.
-2. **Explore › Map** sorts every paper, or one list's papers, into themes. Open a theme for what it
-   discusses, its papers and the themes beside it; a theme of six or more papers can be mapped in
-   detail.
-3. **Explore › Ask** answers a question from the closest papers; follow-up questions keep the same
-   papers.
-4. **Explore › Notes** gathers notes on your points, from a list's papers or from the papers closest
-   to them. The papers it drew on are listed beside it, to add to a list or export
-   as references. Copy a part or all of the notes, or download them as a Word file.
-5. **Look up citations** on **Library** finds each paper on OpenAlex for free: by the DOI printed
-   in it, in your Zotero library, then by a title search on Crossref. **Settings › References**
-   connects Zotero or keeps an export file. **Explore › Citations** shows the most cited papers and
-   how each was found, and offers a paid title search for papers the free sources miss, at a cost
-   shown first.
-   Notes then build their debates around the most cited papers.
-6. **Ideas › Check for gaps** checks a text against the whole library, a list or a theme, and lists
-   the papers it should engage.
+2. **Explore › Search**, by meaning or by a whole text of yours, lists the closest papers.
+3. **Explore › Map** sorts every paper, or one list's papers, into themes, by who cites whom, or by
+   both. Open a theme for what it discusses, its papers and the themes beside it; a theme of six or
+   more papers can be mapped in detail.
+4. **Explore › Ask** answers about one paper, the ticked papers, a list or the whole library. Tick
+   what is read of each paper; when it is too much for the model, the size line says so, and
+   **Read only the passages closest to each question** keeps the passages that share the most words
+   with it. **Answer as notes** writes one section per point you give. Follow-up questions can
+   change the papers and the model. **Ask about this paper** on a paper's page does the same for
+   that paper.
+5. **Look up citations** on **Library** asks only the places you tick, in the order you set: your
+   Zotero library (the running app, or an export kept in **Settings › References**), the DOI printed
+   in the paper, a Crossref title search, OpenAlex by DOI, OpenCitations, and a paid OpenAlex title search with its
+   key. Who cites whom comes from OpenAlex and OpenCitations, where ticked. The step shows whether Zotero is connected before it runs. A service that reaches its limit
+   is skipped for the rest of the run and named in the log. The Library's **Cited by** column sorts
+   papers by how often they are cited.
+6. **Develop › Check a text** lists the papers in the library a text should engage.

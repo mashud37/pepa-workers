@@ -8,11 +8,11 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from flask import Flask, abort, current_app, request
+from flask import Flask, abort, current_app, make_response, render_template, request
 
 from cli import ui
 from registry import APPS, INSTALLED
-from web import draft_routes, explore_routes, jobs, mascot, routes
+from web import ask_routes, documents, draft_routes, jobs, mascot, routes, undo
 from web.settings import SETTINGS
 
 FOLDER = Path(__file__).resolve().parent
@@ -49,10 +49,19 @@ def template_values():
         "apps": APPS,
         "installed": INSTALLED,
         "running": jobs.running_count(),
+        "chain": jobs.shown_chain(),
+        "runs": jobs.run_rows(),
+        "can_undo": undo.can_undo(),
         "poll_ms": SETTINGS["poll_ms"],
         "draw_mascot": mascot.svg,
         "tips": {"pages": mascot.TIPS, "greeting": mascot.GREETING},
+        "inline_markdown": documents.inline_markdown,
     }
+
+
+def page_not_found(error):
+    """A missing page in the console's own frame, with a way back to the Library."""
+    return make_response(render_template("not_found.html"), 404)
 
 
 def add_security_headers(response):
@@ -74,8 +83,9 @@ def create_app():
     app.before_request(check_request)
     app.after_request(add_security_headers)
     app.context_processor(template_values)
+    app.register_error_handler(404, page_not_found)
     app.register_blueprint(routes.bp)
-    app.register_blueprint(explore_routes.bp)
+    app.register_blueprint(ask_routes.bp)
     app.register_blueprint(draft_routes.bp)
     return app
 
