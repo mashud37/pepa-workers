@@ -81,6 +81,11 @@ document.addEventListener("submit", function (event) {
     askWithoutEstimate(form);
     return;
   }
+  if (costNotShown(form) && form.dataset.confirmed !== "yes") {
+    event.preventDefault();
+    askWithoutCost(form);
+    return;
+  }
   if (form.dataset.confirm && form.dataset.confirmed !== "yes") {
     event.preventDefault();
     askFirst(form);
@@ -617,26 +622,73 @@ function unknownSteps(form) {
   return labels;
 }
 
-function askWithoutEstimate(form) {
-  const steps = unknownSteps(form).join(" and ");
+function askRunUnpriced(form, detail, cancelLabel, markUnknown) {
   document.getElementById("confirm-text").textContent = "Run without a cost estimate?";
-  document.getElementById("confirm-detail").textContent = `The cost of ${steps} is not worked out yet. It is billed to your key at whatever it comes to. You can also wait for the estimate.`;
+  document.getElementById("confirm-detail").textContent = detail;
   document.getElementById("confirm-button").textContent = "Run without cost estimate";
-  document.getElementById("confirm-cancel").textContent = "Wait for the estimate";
+  document.getElementById("confirm-cancel").textContent = cancelLabel;
   confirmDialog.returnValue = "";
   confirmDialog.onclose = function () {
     document.getElementById("confirm-cancel").textContent = "Cancel";
     if (confirmDialog.returnValue !== "ok") {
       return;
     }
+    markUnknown();
+    form.dataset.confirmed = "yes";
+    form.requestSubmit();
+  };
+  confirmDialog.showModal();
+}
+
+function costNotShown(form) {
+  const approve = form.querySelector("[data-approve]");
+  return Boolean(form.dataset.costUrl) && approve !== null && approve.value === "";
+}
+
+function askWithoutCost(form) {
+  let detail = "The cost of this run could not be worked out; the line above the button says why. It is billed to your key at whatever it comes to.";
+  let cancelLabel = "Cancel";
+  if (form.dataset.costPending === "yes") {
+    detail = "The cost of this run is not worked out yet. It is billed to your key at whatever it comes to. You can also wait for the estimate.";
+    cancelLabel = "Wait for the estimate";
+  }
+  askRunUnpriced(form, detail, cancelLabel, function () {
+    form.querySelector("[data-approve]").value = "unknown";
+  });
+}
+
+function askWithoutEstimate(form) {
+  const steps = unknownSteps(form).join(" and ");
+  const detail = `The cost of ${steps} is not worked out yet. It is billed to your key at whatever it comes to. You can also wait for the estimate.`;
+  askRunUnpriced(form, detail, "Wait for the estimate", function () {
     for (const box of form.querySelectorAll("[data-estimate-step]:checked")) {
       const options = form.querySelector(`[data-step-options="${box.dataset.estimateStep}"]`);
       if (options && !stepIsFree(form, box)) {
         options.querySelector("[data-limit]").value = "unknown";
       }
     }
-    form.dataset.confirmed = "yes";
-    form.requestSubmit();
+  });
+}
+
+function askToStop(address) {
+  document.getElementById("confirm-text").textContent = "Stop this run?";
+  document.getElementById("confirm-detail").textContent = "The item in progress is lost. Finished work is skipped next time.";
+  document.getElementById("confirm-button").textContent = "Stop";
+  confirmDialog.returnValue = "";
+  confirmDialog.onclose = async function () {
+    if (confirmDialog.returnValue !== "ok") {
+      return;
+    }
+    const body = new FormData();
+    body.append("token", consoleToken());
+    try {
+      await fetch(address, {method: "POST", body: body});
+    } catch (error) {
+      showMessage("The console did not answer, so the run was not stopped. Reload the page and try again.");
+      return;
+    }
+    showMessage("Stopped. Finished work is kept and skipped next time.");
+    refreshRuns();
   };
   confirmDialog.showModal();
 }
@@ -996,12 +1048,20 @@ function showRun(form, data) {
   if (form.querySelector('[data-only-names] input[name="only"]')) {
     clearTicks();
   }
+  if (holder === runWindow) {
+    showRunHead(true);
+  }
   if (holder && !holder.open) {
-    holder.querySelector("[data-run-rows]").hidden = true;
     holder.showModal();
   }
   followRun(slot.querySelector(".run"));
   refreshRuns();
+}
+
+function showRunHead(oneRun) {
+  runWindow.querySelector("[data-run-rows]").hidden = oneRun;
+  runWindow.querySelector("[data-run-list]").hidden = !oneRun;
+  runWindow.querySelector("#run-window-title").textContent = oneRun ? "Run" : "Runs";
 }
 
 function clearAnswer(form) {
@@ -1554,13 +1614,27 @@ function replaceKeepingFocus(region, fresh) {
 document.addEventListener("input", costSoon);
 document.addEventListener("change", costSoon);
 
+function costAskedFor(form) {
+  const parts = [];
+  for (const [name, value] of new FormData(form)) {
+    if (name !== "approve") {
+      parts.push(`${name}=${value instanceof File ? value.name + value.size : value}`);
+    }
+  }
+  return parts.join("\n");
+}
+
 function costSoon(event) {
   const form = event.target.form;
   if (!form || !form.dataset.costUrl) {
     return;
   }
+  if (costAskedFor(form) === form.dataset.costFor) {
+    return;
+  }
   window.clearTimeout(Number(form.dataset.costTimer || 0));
   form.querySelector("[data-approve]").value = "";
+  form.dataset.costPending = "yes";
   form.dataset.costTimer = window.setTimeout(function () { loadCost(form); }, COST_DELAY_MS);
 }
 
@@ -1575,6 +1649,8 @@ async function loadCost(form) {
   const line = form.querySelector("[data-cost]");
   const approve = form.querySelector("[data-approve]");
   approve.value = "";
+  form.dataset.costFor = costAskedFor(form);
+  form.dataset.costPending = "yes";
   line.textContent = "Working out the size and cost…";
   line.classList.remove("warn");
   const asked = String(Number(form.dataset.costAsked || 0) + 1);
@@ -1589,6 +1665,7 @@ async function loadCost(form) {
   if (form.dataset.costAsked !== asked) {
     return;
   }
+  form.dataset.costPending = "no";
   line.textContent = data.words;
   line.classList.toggle("warn", Boolean(data.warn));
   if ("dollars" in data) {
@@ -1710,8 +1787,7 @@ async function openRunPanel(address) {
   }
   const slot = runWindow.querySelector("#run-window-panel");
   slot.innerHTML = data.panel;
-  runWindow.querySelector("[data-run-rows]").hidden = true;
-  runWindow.querySelector("[data-run-list]").hidden = runsState.rows.length < 2;
+  showRunHead(true);
   if (!runWindow.open) {
     runWindow.showModal();
   }
@@ -1721,8 +1797,7 @@ async function openRunPanel(address) {
 function showRunList() {
   const list = runWindow.querySelector("[data-run-rows]");
   runWindow.querySelector("#run-window-panel").replaceChildren();
-  runWindow.querySelector("[data-run-list]").hidden = true;
-  list.hidden = false;
+  showRunHead(false);
   fillRunList(list, runsState.rows);
   if (!runWindow.open) {
     runWindow.showModal();
@@ -1747,7 +1822,7 @@ function runListRow(row) {
   item.className = "run-row";
   item.innerHTML = '<span class="dot"></span><span class="run-row-text"><span class="run-row-label"></span><span class="meta"></span></span><span class="run-row-actions"></span>';
   item.querySelector(".dot").className = "dot dot-" + row.status;
-  item.querySelector(".run-row-label").textContent = row.label;
+  item.querySelector(".run-row-label").textContent = row.steps ? `${row.label}: ${row.steps}` : row.label;
   item.querySelector(".meta").textContent = [row.status_label, row.count, row.now].filter(Boolean).join(" · ");
   const actions = item.querySelector(".run-row-actions");
   const show = document.createElement("button");
@@ -1756,6 +1831,14 @@ function runListRow(row) {
   show.textContent = "Show progress";
   show.addEventListener("click", function () { openRunPanel(row.panel_url); });
   actions.append(show);
+  if (row.stop_url) {
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.className = "outlined danger";
+    stop.textContent = "Stop";
+    stop.addEventListener("click", function () { askToStop(row.stop_url); });
+    actions.append(stop);
+  }
   if (row.result_url && row.status === "ok") {
     const open = document.createElement("a");
     open.className = "button tonal";

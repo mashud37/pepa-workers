@@ -95,7 +95,10 @@ def ask_start():
             waiting_url = url_for("explore.conversation_page", file=job["name"], asked=form.get("question", "").strip())
         values = estimates.approved_values(job["values"], form)
         environment = models.start_environment("pepa-review", form)
-        jobs.start_job("pepa-review", job["command"], values, environment, {"label": job["label"], "result_url": result_url})
+        asked = form.to_dict(flat=False)
+        asked.pop("token", None)
+        asked.pop("approve", None)
+        jobs.start_job("pepa-review", job["command"], values, environment, {"label": job["label"], "result_url": result_url, "same_as": asked})
     except ValueError as error:
         flash(str(error))
         return redirect(form_address(form))

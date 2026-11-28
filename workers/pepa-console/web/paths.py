@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 from registry import ROOT
@@ -55,6 +56,8 @@ MAX_ENTRIES = 500
 # Held by every write of a settings file, and by each read-change-write of one, so two pages never lose each other's change.
 # Re-entrant, because a read-change-write holds it while it calls write_json.
 WRITE_LOCK = threading.RLock()
+SWAP_TRIES = 40
+SWAP_WAIT_SECONDS = 0.05
 
 
 # ---- The store ----
@@ -215,12 +218,19 @@ def exclude_list_for(app_name):
 def write_json(path, value):
     """Write a JSON file through a temporary file, so a crash never leaves half a file behind.
 
-    One write at a time, since two pages can save the same file together.
+    One write at a time, since two pages can save the same file together. Windows refuses to swap a file in
+    while another page is reading it, so the swap is tried again for a moment.
     """
     with WRITE_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
         temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+        for _ in range(SWAP_TRIES):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                time.sleep(SWAP_WAIT_SECONDS)
         os.replace(temporary, path)
 
 

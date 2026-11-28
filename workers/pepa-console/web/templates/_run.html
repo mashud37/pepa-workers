@@ -10,7 +10,7 @@
     <span class="meta elapsed" data-elapsed>{{ run.elapsed }}</span>
     <form method="post" data-fetch="stop" data-confirm="Stop this run?" data-confirm-detail="The item in progress is lost. Finished work is skipped next time." data-confirm-button="Stop" hidden>
       <input type="hidden" name="token" value="{{ token }}">
-      <button class="text danger">Stop</button>
+      <button class="outlined danger">Stop</button>
     </form>
     <button type="button" class="text" data-run-close="{{ log_url[:-4] }}/dismiss"{% if run.status == "running" %} hidden{% endif %}>Clear from list</button>
     <button type="button" class="text" data-run-hide{% if run.status != "running" %} hidden{% endif %}>Keep running in the background</button>

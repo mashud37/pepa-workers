@@ -162,6 +162,17 @@ def free_name(stem, suffix):
     return name
 
 
+def kept_once(path):
+    """The name a just-saved text is kept under: an earlier kept text with exactly the same content, the new copy
+    then removed, else its own. The same text sent twice is one file, so its second run is seen as the same run."""
+    content = path.read_bytes()
+    for other in sorted(path.parent.iterdir()):
+        if other != path and other.is_file() and other.read_bytes() == content:
+            path.unlink()
+            return other.name
+    return path.name
+
+
 def save_text(upload, pasted):
     """Keep an uploaded file or pasted text as markdown among the user's texts, and return its file name.
 
@@ -177,7 +188,7 @@ def save_text(upload, pasted):
         name = free_name(Path(name).stem, suffix)
         upload.save(folder / name)
         if suffix != ".docx":
-            return name
+            return kept_once(folder / name)
         text = documents.docx_text(folder / name)
         (folder / name).unlink()
         name = free_name(Path(name).stem, ".md")
@@ -187,7 +198,7 @@ def save_text(upload, pasted):
     else:
         raise ValueError("Paste a text or choose a file first.")
     (folder / name).write_text(text, encoding="utf-8")
-    return name
+    return kept_once(folder / name)
 
 
 def saved_text(name):

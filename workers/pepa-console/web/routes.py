@@ -58,7 +58,7 @@ SET_ASIDE_ACTIONS = {
 PIPELINE_STEPS = [
     {"app": "pepa-prep", "command": "extract", "label": "Prepare PDFs", "needs": "", "estimated": False, "card": True, "ticked": True, "again": {"label": "Items already prepared", "redo": "Prepare them again"}},
     {"app": "pepa-sum", "command": "summarize", "label": "Summarise", "needs": "generation", "estimated": True, "limit": "limit pepa-sum", "card": True, "ticked": False, "again": {"label": "Items already summarised", "redo": "Summarise them again"}},
-    {"app": "pepa-read", "command": "index", "label": "Update search index", "needs": "", "estimated": False, "card": True, "ticked": True},
+    {"app": "pepa-read", "command": "index", "label": "Update search index", "needs": "", "estimated": False, "card": False, "ticked": True},
     {"app": "pepa-review", "command": "index", "label": "Update review index", "needs": "embedding", "estimated": True, "limit": "limit pepa-review index", "card": False, "ticked": False, "again": {"label": "Papers already in the index", "redo": "Build the index again from scratch"}},
     {"app": "pepa-review", "command": "biblio", "label": "Look up citations", "needs": "", "estimated": True, "limit": "limit pepa-review biblio", "card": False, "ticked": False},
 ]
@@ -210,8 +210,12 @@ def item_names(lines):
     return names
 
 
-def live_log(log):
-    """A log as JSON, with the paper names of its items and the addresses for answering and stopping the job it is waiting on."""
+def live_log(log, whole_run_stop=""):
+    """A log as JSON, with the paper names of its items and the addresses for answering and stopping the job it is waiting on.
+
+    Args:
+        whole_run_stop: for a Library run, the address that stops the whole run, so Stop also shows between two steps.
+    """
     if log is None:
         abort(404)
     extra = {
@@ -223,6 +227,8 @@ def live_log(log):
     if log["job"] is not None:
         extra["input_url"] = url_for("console.job_input", job_id=log["job"])
         extra["cancel_url"] = url_for("console.job_cancel", job_id=log["job"])
+    if whole_run_stop and log["status"] == "running":
+        extra["cancel_url"] = whole_run_stop
     return jsonify(log | extra)
 
 
@@ -402,7 +408,10 @@ def library_run():
         if step["app"] in ONLY_APPS:
             step["only"] = only
         steps.append(step)
-    chain_id = jobs.start_chain(steps)
+    try:
+        chain_id = jobs.start_chain(steps)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
     return run_panel(jobs.chain_summary(chain_id), url_for("console.chain_log", chain_id=chain_id))
 
 
@@ -538,10 +547,10 @@ def chapters_save():
         for page in skips:
             kinds[page] = request.form.get(f"kind_{page}", "")
         papers.save_marks(relative, request.form.getlist("start"), skips, kinds)
+        job_id = jobs.start_job("pepa-prep", "extract", {"--file": path.name, "--force": "on"})
     except ValueError as error:
         flash(str(error))
         return redirect(url_for("console.chapters_page", file=relative))
-    job_id = jobs.start_job("pepa-prep", "extract", {"--file": path.name, "--force": "on"})
     return redirect(url_for("console.job_page", job_id=job_id))
 
 
@@ -781,7 +790,13 @@ def chain_continue(chain_id):
 
 @bp.route("/chains/<chain_id>/log")
 def chain_log(chain_id):
-    return live_log(jobs.chain_log(chain_id, log_position()))
+    return live_log(jobs.chain_log(chain_id, log_position()), url_for("console.chain_cancel", chain_id=chain_id))
+
+
+@bp.route("/chains/<chain_id>/cancel", methods=["POST"])
+def chain_cancel(chain_id):
+    jobs.cancel_chain(chain_id)
+    return jsonify({"ok": True})
 
 
 # ---- Guide ----

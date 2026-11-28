@@ -83,10 +83,19 @@ NOT_ESTIMATED = [
     "--wait",
 ]
 
+ALREADY_GOING = "This run is already going. Open Runs, at the top of the page, to watch it or stop it."
+# Values that differ between two starts of the same run: the cost approved and the fresh name its result is kept under.
+NOT_THE_RUN_ITSELF = [
+    "--approve-cost",
+    "--output",
+]
+
 JOBS = {}
 CHAINS = {}
 PROCESSES = {}
 WATCHERS = {}
+# What each run was started with, as text, by "job" or "chain" and its id, so the same run is not started twice.
+STARTED_AS = {"job": {}, "chain": {}}
 LOCK = threading.Lock()
 
 
@@ -107,8 +116,6 @@ def form_flags(command, values):
             if raw:
                 flags.append(name)
             continue
-        if not raw and field["type"] == "dollars":
-            raise ValueError(f"{command.name}: {NO_APPROVED_COST}")
         if not raw:
             if not name.startswith("-"):
                 raise ValueError(f"{command.name} needs a value for {name}.")
@@ -126,6 +133,43 @@ def form_flags(command, values):
     return positionals + flags
 
 
+def asked_of(values, same_as=None):
+    """What the user asked one command for: the caller's own account when it gives one, else the values without
+    the approved cost and the result's fresh name, which differ between two starts of the same run."""
+    if same_as is not None:
+        return same_as
+    return {name: value for name, value in values.items() if name not in NOT_THE_RUN_ITSELF}
+
+
+def started_as(parts):
+    """What a run is started with, as one text, so two starts of the same run compare equal."""
+    return json.dumps(parts, sort_keys=True, default=str)
+
+
+def same_run_going(kind, wanted):
+    """True when a run of this kind ("job" or "chain") started with exactly the same commands, values and papers is still going."""
+    records = JOBS if kind == "job" else CHAINS
+    with LOCK:
+        for run_id, earlier in STARTED_AS[kind].items():
+            record = records.get(run_id)
+            if earlier == wanted and record is not None and record["status"] == "running":
+                return True
+    return False
+
+
+def check_may_start(app_name, command, values, wanted):
+    """Refuse a command that can spend money and carries no approved cost, and a run that is already going.
+
+    Raises:
+        ValueError: the reason, in plain words.
+    """
+    for field in command.fields:
+        if field["type"] == "dollars" and not values.get(field["name"], "").strip():
+            raise ValueError(f"{app_name} {command.name}: {NO_APPROVED_COST}")
+    if same_run_going("job", wanted):
+        raise ValueError(ALREADY_GOING)
+
+
 def start_job(app_name, command_name, values, extra_environment=None, about=None):
     """Start one child command in the background and return its job id.
 
@@ -133,10 +177,12 @@ def start_job(app_name, command_name, values, extra_environment=None, about=None
         values: submitted form fields, keyed by flag or positional name.
         extra_environment: variables for this run only, such as the list of papers it works on.
         about: what the run chip says of it: "label", "result_url" (the page its result opens on),
-            and "chain" (the Library run it is a step of, whose chip entry stands for it).
+            and "chain" (the Library run it is a step of, whose chip entry stands for it); "same_as" is
+            what the user asked for, given when the values carry a fresh file name of their own.
 
     Raises:
-        ValueError: the command is unknown, runs only in a terminal, or the form is invalid.
+        ValueError: the command is unknown, runs only in a terminal, the form is invalid, the run could
+            spend without an approved cost, or the same run is already going.
     """
     about = about or {}
     app = get_app(app_name)
@@ -145,6 +191,9 @@ def start_job(app_name, command_name, values, extra_environment=None, about=None
         raise ValueError(f"Unknown command: {app_name} {command_name}.")
     if command.kind == "terminal":
         raise ValueError(f"{app_name} {command_name} runs only in a terminal.")
+    asked = asked_of(values, about.get("same_as"))
+    wanted = started_as([app_name, command_name, asked, extra_environment or {}])
+    check_may_start(app_name, command, values, wanted)
 
     argv = build_argv(command, form_flags(command, values))
     run_environment = dict(ITEM_EVENTS)
@@ -176,6 +225,7 @@ def start_job(app_name, command_name, values, extra_environment=None, about=None
             "chain": about.get("chain", ""),
         }
         PROCESSES[job_id] = process
+        STARTED_AS["job"][job_id] = wanted
         watcher = threading.Thread(target=watch_job, args=(job_id,), daemon=True)
         WATCHERS[job_id] = watcher
     save_record("job", JOBS[job_id])
@@ -259,6 +309,18 @@ def cancel_job(job_id):
             return
         job["status"] = "cancelled"
     end_process_tree(PROCESSES[job_id])
+
+
+def cancel_chain(chain_id):
+    """Stop a Library run: the step working now is stopped and no later step starts, also when the run is between two steps."""
+    with LOCK:
+        chain = CHAINS.get(chain_id)
+        if chain is None or chain["status"] != "running":
+            return
+        chain["stop_asked"] = True
+        working = [step["job_id"] for step in chain["steps"] if step["status"] == "running" and step["job_id"]]
+    for job_id in working:
+        cancel_job(job_id)
 
 
 def end_process_tree(process):
@@ -437,13 +499,25 @@ def last_words(lines):
     return ""
 
 
+def stop_address(kind, record):
+    """Where the page posts to stop a run that is going, a job or a whole Library run; "" when it is not running."""
+    if record["status"] != "running":
+        return ""
+    if kind == "job":
+        return f"/jobs/{record['id']}/cancel"
+    return f"/chains/{record['id']}/cancel"
+
+
 def run_row(kind, record, lines):
-    """One run as the run chip and the run window list it."""
+    """One run as the run chip and the run window list it; a Library run also names its steps, to tell two apart."""
     url_part = "jobs" if kind == "job" else "chains"
+    step_labels = [step["label"] for step in record.get("steps", [])]
     return {
         "kind": kind,
         "id": record["id"],
         "label": record.get("label") or CHAIN_LABEL,
+        "steps": ", ".join(step_labels),
+        "stop_url": stop_address(kind, record),
         "status": record["status"],
         "status_label": STATUS_LABEL[record["status"]],
         "count": item_count(lines),
@@ -508,8 +582,19 @@ def dismiss(kind, record_id):
 # ---- Chains ----
 
 def start_chain(steps):
-    """Run several commands one after another in the background and return the chain id."""
+    """Run several commands one after another in the background and return the chain id.
+
+    Raises:
+        ValueError: a Library run with the same steps, settings and papers is still going.
+    """
     planned = []
+    same = []
+    for step in steps:
+        asked = asked_of(step.get("values", {}))
+        same.append([step["app"], step["command"], asked, step.get("only"), step.get("environment", {})])
+    wanted = started_as(same)
+    if same_run_going("chain", wanted):
+        raise ValueError(ALREADY_GOING)
     for step in steps:
         planned.append({
             "app": step["app"],
@@ -535,6 +620,7 @@ def start_chain(steps):
             "asking": None,
             "dismissed": False,
         }
+        STARTED_AS["chain"][chain_id] = wanted
     threading.Thread(target=run_chain, args=(chain_id,), daemon=True).start()
     return chain_id
 
@@ -559,6 +645,7 @@ def continue_chain(chain_id, approve):
                 step["error"] = ""
                 step["job_id"] = None
         chain["status"] = "running"
+        chain["stop_asked"] = False
         chain["question"] = ""
         chain["asking"] = None
         chain["dismissed"] = False
@@ -619,6 +706,10 @@ def run_step(chain_id, number):
             step["status"] = "failed"
             step["error"] = f"Could not start: {error}"
         return "failed"
+    if CHAINS[chain_id].get("stop_asked"):
+        with LOCK:
+            step["status"] = "cancelled"
+        return "cancelled"
     if question is not None:
         with LOCK:
             step["status"] = "paused"
@@ -635,6 +726,8 @@ def run_step(chain_id, number):
     with LOCK:
         step["job_id"] = job_id
         step["status"] = "running"
+    if CHAINS[chain_id].get("stop_asked"):
+        cancel_job(job_id)
     save_record("chain", CHAINS[chain_id])
     WATCHERS[job_id].join()
     with LOCK:

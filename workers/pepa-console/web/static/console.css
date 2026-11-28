@@ -152,7 +152,10 @@ button, .button { display: inline-flex; align-items: center; justify-content: ce
 .tonal:hover { box-shadow: var(--shadow-1); }
 .text { padding: 0 12px; }
 .text:hover { background: var(--surface-hover); }
+.outlined { padding: 0 16px; border: 1px solid var(--outline-strong); }
+.outlined:hover { background: var(--surface-hover); }
 .danger { color: var(--error); }
+.outlined.danger { border-color: var(--error); }
 .icon { width: 40px; padding: 0; color: var(--text-secondary); }
 .icon .icon-svg { margin: 0; }
 .icon:hover { background: var(--surface-hover); }

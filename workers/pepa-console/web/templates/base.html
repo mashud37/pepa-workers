@@ -61,8 +61,8 @@
 
 <dialog class="dialog run-window" id="run-window" aria-labelledby="run-window-title"{% if chain and chain.status == "paused" %} data-open-on-load data-open-panel="{{ url_for('console.run_panel_html', kind='chain', record_id=chain.id) }}"{% endif %}>
   <div class="run-window-head">
+    <button type="button" class="text" data-run-list hidden>{{ icon.back() }}All runs</button>
     <h2 id="run-window-title">Runs</h2>
-    <button type="button" class="text" data-run-list hidden>All runs</button>
     <button type="button" class="text" data-close>Close</button>
   </div>
   <ul class="run-list" data-run-rows hidden></ul>
