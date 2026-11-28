@@ -10,11 +10,16 @@ from cli import ui
 
 def _cmd_search(args):
     from index import files
-    from search.query import count, search
+    from search.query import count, list_stems, search, search_in_list
     try:
-        results = search(config.DB_PATH, args.query, author=args.author,
-                          limit=args.limit, offset=args.offset)
-        total = count(config.DB_PATH, args.query, author=args.author)
+        if args.papers:
+            found = search_in_list(config.DB_PATH, args.query, list_stems(args.papers), author=args.author)
+            results = found[args.offset:args.offset + args.limit]
+            total = len(found)
+        else:
+            results = search(config.DB_PATH, args.query, author=args.author,
+                             limit=args.limit, offset=args.offset)
+            total = count(config.DB_PATH, args.query, author=args.author)
     except Exception as e:
         raise SystemExit(str(e))
 
@@ -26,8 +31,7 @@ def _cmd_search(args):
         return
     for r in results:
         flags = ("T" if r["has_text"] else "-") + ("S" if r["has_sum"] else "-")
-        print(f"[{r['id']:>5}] {flags}  {r['stem']}")
-        print(f"          {r['title']}  -- {r['authors_raw'] or '?'}")
+        print(f"[{r['id']:>5}] {flags}  {r['name']}")
         print(f"          {files.sum_file(r['sum_path']) or files.text_file(r['text_path'])}")
 
     shown_from = args.offset + 1
@@ -86,7 +90,7 @@ def _cmd_list_show(args):
         print("(empty)", file=sys.stderr)
         return
     for it in items:
-        print(f"{it['stem']}  {it['title']}  -- {it['authors_raw'] or '?'}")
+        print(it["name"])
 
 
 def _cmd_list_export(args):
@@ -155,16 +159,17 @@ def _build_parser() -> argparse.ArgumentParser:
                                    '"lit:foucault author:aaker" (field tokens: author/title/'
                                    'context/empirical/lit/methods/arguments/conclusions/discussion)')
     se.add_argument("--author", default=None, metavar="NAME", help="Filter by author")
-    se.add_argument("--limit", type=int, default=20, metavar="N")
+    se.add_argument("--limit", type=int, default=20, metavar="N", help="Results to show (default: 20)")
     se.add_argument("--offset", type=int, default=0, metavar="N", help="Skip the first N results")
     se.add_argument("--json", action="store_true", help="Emit JSON instead of a table")
+    se.add_argument("--papers", default=None, metavar="FILE", help="Look only among the papers in this list file, one stem per line")
 
     sv = sub.add_parser("serve", help="Start the local web UI")
-    sv.add_argument("--port", type=int, default=None, metavar="N")
+    sv.add_argument("--port", type=int, default=None, metavar="N", help="Port for the web page (default: from settings)")
     sv.add_argument("--no-browser", action="store_true", help="Do not open a browser tab")
 
-    op = sub.add_parser("open", help="Open a document in its default Windows app")
-    op.add_argument("id", type=int)
+    op = sub.add_parser("open", help="Open a document in its default app")
+    op.add_argument("id", type=int, help="The document's number, as search shows it")
     op.add_argument("--which", choices=["text", "sum"], default=None,
                      help="Which file to open when both exist (default: summary, else text)")
 

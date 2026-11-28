@@ -10,6 +10,7 @@ from cli import ui
 from index import scan
 from index.scan import SECTION_FIELDS
 from index.schema import ensure_schema
+from paper_names import paper_name
 
 _BATCH = 200
 
@@ -118,7 +119,7 @@ def _scan_text_dir(text_dir):
     total = len(files)
     for i, path in enumerate(files, 1):
         if i % _BATCH == 0 or i == total:
-            ui.info(f"[{i}/{total}] {path.name}")
+            ui.info(f"[{i}/{total}] {paper_name(scan.paper_stem(path.name))}")
         found = scan.text_stem_and_chapter(path.name)
         entry = docs.setdefault((found["stem"], found["chapter"]), {})
         entry["text_path"] = path
@@ -136,7 +137,7 @@ def _scan_sum_dir(sum_dir, docs):
     total = len(files)
     for i, path in enumerate(files, 1):
         if i % _BATCH == 0 or i == total:
-            ui.info(f"[{i}/{total}] {path.name}")
+            ui.info(f"[{i}/{total}] {paper_name(path.stem.removeprefix('sum_'))}")
         found = scan.sum_stem_and_chapter(path.name)
         entry = docs.setdefault((found["stem"], found["chapter"]), {})
         entry["sum_path"] = path
@@ -182,6 +183,20 @@ def _index_row(conn, book_stem, chapter, found):
     })
 
 
+def _drop_gone(conn, docs):
+    """Remove the documents whose prepared text and summary no longer exist, and return how many went."""
+    rows = conn.execute("SELECT id, stem, chapter FROM documents").fetchall()
+    dropped = 0
+    for doc_id, stem, chapter in rows:
+        if (stem, chapter) in docs:
+            continue
+        conn.execute("DELETE FROM documents_fts WHERE rowid = ?", (doc_id,))
+        conn.execute("DELETE FROM list_items WHERE document_id = ?", (doc_id,))
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        dropped += 1
+    return dropped
+
+
 def run(force: bool = False):
     ui.header("pepa-reader index")
     ui.info("1) scan pepa-prep  2) scan pepa-sum  3) build search index")
@@ -204,7 +219,8 @@ def run(force: bool = False):
     indexed = skipped = 0
     for i, ((book_stem, chapter), found) in enumerate(items, 1):
         if i % _BATCH == 0 or i == n_docs:
-            ui.info(f"[{i}/{n_docs}] {book_stem}")
+            stem = book_stem if chapter is None else f"{book_stem}_{chapter}"
+            ui.info(f"[{i}/{n_docs}] {paper_name(stem)}")
 
         needs = _what_changed(conn, book_stem, chapter, found, force)
         if not needs["row"] and not needs["body"]:
@@ -220,7 +236,10 @@ def run(force: bool = False):
         if i % _BATCH == 0:
             conn.commit()
 
+    dropped = _drop_gone(conn, docs)
     conn.commit()
     conn.close()
+    if dropped:
+        ui.info(f"dropped {dropped} document(s) whose prepared text and summary are gone")
     ui.ok(f"indexed {indexed} document(s), {skipped} unchanged, {n_docs} total "
           f"-> {config.DB_PATH}")

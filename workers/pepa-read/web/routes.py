@@ -1,6 +1,8 @@
 """HTTP routes: search page, JSON search API, document viewer, open-in-app."""
 import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
@@ -10,6 +12,7 @@ import config
 from index import files
 from index import lists as list_store
 from index.schema import ensure_schema
+from paper_names import paper_name
 from search.query import count, search
 
 bp = Blueprint("reader", __name__)
@@ -74,7 +77,7 @@ def _resolve_path(row, which: str | None) -> dict:
 
 
 def open_document(doc_id: int, which: str | None = None) -> str:
-    """Open a document's file in its default Windows app; used by both the
+    """Open a document's file in its default app; used by both the
     CLI `open` command and the POST /open/<id> route.
 
     Args:
@@ -89,11 +92,18 @@ def open_document(doc_id: int, which: str | None = None) -> str:
     path, label = chosen["path"], chosen["label"]
     if not path:
         raise SystemExit(f"document {doc_id} has no {label} file on disk")
+    missing = f"{path} is indexed but missing on disk, the file may have moved; try reindexing"
+    if not Path(path).exists():
+        raise SystemExit(missing)
     try:
-        os.startfile(path)
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.run(["open", path], check=False)
+        else:
+            subprocess.run(["xdg-open", path], check=False)
     except OSError:
-        raise SystemExit(f"{path} is indexed but missing on disk, the file may have moved; "
-                          "try reindexing") from None
+        raise SystemExit(missing) from None
     return path
 
 
@@ -166,8 +176,8 @@ def view(doc_id):
     except ImportError:
         content = f"<pre>{escape(text)}</pre>"
     return _VIEW_PAGE.format(
-        title=escape(row["title"] or row["stem"]),
-        authors=escape(f"{row['authors_raw'] or ''} · viewing: {label}"),
+        title=escape(paper_name(row["stem"])),
+        authors=escape(f"Viewing: {label}"),
         doc_id=doc_id,
         open_buttons=_open_buttons_html(doc_id, bool(row["text_path"]), bool(row["sum_path"])),
         content=content,

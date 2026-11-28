@@ -35,6 +35,7 @@ python manage.py index
 
 | Action | Command |
 |---|---|
+| Start the search page | `python manage.py serve` |
 | Build or update the index | `python manage.py index` |
 | Search from the terminal | `python manage.py search "query"` |
 | Open a document | `python manage.py open <id>` |

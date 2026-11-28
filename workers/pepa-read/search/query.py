@@ -1,6 +1,9 @@
 """BM25 keyword search over the summaries and the prepared full text, shared by manage.py and the Flask API."""
 import re
 import sqlite3
+from pathlib import Path
+
+from paper_names import paper_name
 
 # User-facing query prefixes -> real FTS5 column names. FTS5 natively supports
 # `column:term` filters (applying to the single term that follows), so this is
@@ -39,7 +42,7 @@ full_text AS (
     JOIN documents d ON d.body_rowid = bodies_fts.rowid
     WHERE bodies_fts MATCH ?
 )
-SELECT d.id, d.stem, d.title, d.authors_raw, d.text_path, d.sum_path, found.score, found.snippet
+SELECT d.id, d.stem, d.chapter, d.title, d.authors_raw, d.text_path, d.sum_path, found.score, found.snippet
 FROM (
     SELECT id, score, snippet, 0 AS tier FROM summary
     UNION ALL
@@ -91,6 +94,8 @@ def _result(row, score=None, snippet=""):
     return {
         "id": row["id"],
         "stem": row["stem"],
+        "name": paper_name(row["stem"]),
+        "chapter": row["chapter"],
         "title": row["title"],
         "authors_raw": row["authors_raw"],
         "has_text": bool(row["text_path"]),
@@ -156,7 +161,7 @@ def search(db_path, query: str = "", author: str | None = None,
         if match_expr:
             rows = conn.execute(
                 f"""
-                SELECT d.id, d.stem, d.title, d.authors_raw, d.text_path, d.sum_path,
+                SELECT d.id, d.stem, d.chapter, d.title, d.authors_raw, d.text_path, d.sum_path,
                        bm25(documents_fts, {_BM25_WEIGHTS}) AS score,
                        snippet(documents_fts, -1, '[', ']', ' ... ', 12) AS snippet
                 FROM documents_fts
@@ -170,10 +175,34 @@ def search(db_path, query: str = "", author: str | None = None,
             return [_result(r, r["score"], r["snippet"]) for r in rows]
 
         rows = conn.execute(
-            "SELECT id, stem, title, authors_raw, text_path, sum_path FROM documents "
+            "SELECT id, stem, chapter, title, authors_raw, text_path, sum_path FROM documents "
             "ORDER BY title LIMIT ? OFFSET ?",
             (limit, offset),
         ).fetchall()
         return [_result(r) for r in rows]
     finally:
         conn.close()
+
+
+def list_stems(list_file):
+    """The paper names in a list file: one per line, blank lines and # comments skipped."""
+    path = Path(list_file)
+    if not path.is_file():
+        raise SystemExit(f"No list file at {list_file}")
+    stems = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            stems.add(line)
+    return stems
+
+
+def search_in_list(db_path, query, stems, author=None):
+    """Every result that is a paper named in `stems`, ranked as `search` ranks them; a chapter is named `<book>_<number>`."""
+    everything = search(db_path, query, author=author, limit=-1)
+    kept = []
+    for row in everything:
+        chapter_name = f"{row['stem']}_{row['chapter']}" if row["chapter"] else None
+        if row["stem"] in stems or chapter_name in stems:
+            kept.append(row)
+    return kept

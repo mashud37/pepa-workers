@@ -131,9 +131,7 @@ function renderResults(rows) {
     const textActions = r.has_text ? _fileActions(r.id, "text", "the pepa-prep text file") : "";
     const sumActions = r.has_sum ? _fileActions(r.id, "sum", "the pepa-sum summary file") : "";
     tr.innerHTML = `
-      <td>${escapeHtml(r.stem)}</td>
-      <td>${escapeHtml(r.title) || "(untitled)"}</td>
-      <td>${escapeHtml(r.authors_raw)}</td>
+      <td>${escapeHtml(r.name)}</td>
       <td><span class="actions">${textActions}</span></td>
       <td><span class="actions">${sumActions}</span></td>
       <td>${_listCellHtml(r.id, r.lists || [])}</td>

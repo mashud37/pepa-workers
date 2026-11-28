@@ -4,6 +4,8 @@ and reindexing.
 """
 import time
 
+from paper_names import paper_name
+
 
 class DuplicateListName(Exception):
     pass
@@ -84,6 +86,7 @@ def list_items(conn, list_id):
         {
             "id": r[0],
             "stem": r[1],
+            "name": paper_name(r[1]),
             "title": r[2],
             "authors_raw": r[3],
             "has_text": bool(r[4]),
