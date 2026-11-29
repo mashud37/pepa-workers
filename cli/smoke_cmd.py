@@ -1,4 +1,4 @@
-"""Install the newest wheel into a fresh environment and run every command it installs once."""
+"""Smoke-test the newest wheel: in Windows Sandbox on this machine, in a fresh environment on GitHub's own machine during a release."""
 import configparser
 import os
 import shutil
@@ -14,6 +14,7 @@ from . import ui
 
 TEST_ENVIRONMENT = Path(tempfile.gettempdir()) / "pepa-workers-testenv"
 HELP_SECONDS = 180
+SANDBOX_TRY = manifest.ROOT.parent.parent / "workspace-tools" / "sandbox-try" / "manage.py"
 ENTRY_POINTS_FILE = ".dist-info/entry_points.txt"
 
 
@@ -88,7 +89,7 @@ def help_row(name):
     }
 
 
-def run():
+def run_here():
     """Install the newest wheel in a fresh environment and run --help once for every command it installs."""
     wheel = newest_wheel()
     names = wheel_commands(wheel)
@@ -116,3 +117,17 @@ def run():
         return 1
     ui.ok(f"{len(rows)} command(s) ran")
     return 0
+
+
+def run():
+    """Smoke-test the newest wheel in Windows Sandbox, or here when this is GitHub's own machine running a release.
+
+    Raises:
+        SystemExit: off GitHub, the workspace tool sandbox-try is not there.
+    """
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return run_here()
+    if not SANDBOX_TRY.exists():
+        raise SystemExit(f"test needs the workspace tool {SANDBOX_TRY}, which is not here.")
+    command = [sys.executable, str(SANDBOX_TRY), "smoke", str(manifest.ROOT), "--wheel", str(newest_wheel())]
+    return subprocess.run(command).returncode

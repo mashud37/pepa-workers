@@ -49,7 +49,7 @@ def main():
     b.add_argument("--json", action="store_true", help="Print the batches as one JSON line")
     b.add_argument("--wait", action="store_true", help="Wait until every open batch has ended and its papers are written")
 
-    c = sub.add_parser("clean", help="Delete failed outputs (sum_ files missing the template) + their pairs")
+    c = sub.add_parser("clean", help="Delete failed outputs (sum_ files holding no brief) + their pairs")
     c.add_argument("-o", "--output", type=Path, help="Output folder to clean")
     c.add_argument("-n", "--dry-run", action="store_true", help="List what would be deleted, delete nothing")
     c.add_argument("-f", "--force", action="store_true", help="Delete without confirmation")

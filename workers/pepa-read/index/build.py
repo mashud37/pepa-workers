@@ -184,14 +184,15 @@ def _index_row(conn, book_stem, chapter, found):
 
 
 def _drop_gone(conn, docs):
-    """Remove the documents whose prepared text and summary no longer exist, and return how many went."""
+    """Remove the documents whose prepared text and summary no longer exist, and return how many went.
+
+    Their list entries stay, so a paper that was only out of reach is back in its lists after the next index."""
     rows = conn.execute("SELECT id, stem, chapter FROM documents").fetchall()
     dropped = 0
     for doc_id, stem, chapter in rows:
         if (stem, chapter) in docs:
             continue
         conn.execute("DELETE FROM documents_fts WHERE rowid = ?", (doc_id,))
-        conn.execute("DELETE FROM list_items WHERE document_id = ?", (doc_id,))
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         dropped += 1
     return dropped

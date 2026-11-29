@@ -1,10 +1,11 @@
-"""Manage named literature lists, user curation on top of the read-only
-search index. Membership lives in `list_items`, independent of `documents`
-and reindexing.
+"""Manage named literature lists on top of the read-only search index.
+Entries name their paper by stem and chapter, so they outlive every reindex.
 """
 import time
 
 from paper_names import paper_name
+
+SAME_PAPER = "d.stem = li.stem AND IFNULL(d.chapter, '') = li.chapter"
 
 
 class DuplicateListName(Exception):
@@ -14,8 +15,9 @@ class DuplicateListName(Exception):
 def list_summaries(conn):
     """Return [{id, name, count}, ...] ordered by name."""
     rows = conn.execute(
-        "SELECT l.id, l.name, COUNT(li.document_id) AS count "
+        "SELECT l.id, l.name, COUNT(d.id) AS count "
         "FROM lists l LEFT JOIN list_items li ON li.list_id = l.id "
+        f"LEFT JOIN documents d ON {SAME_PAPER} "
         "GROUP BY l.id ORDER BY l.name COLLATE NOCASE"
     ).fetchall()
     return [{"id": r[0], "name": r[1], "count": r[2]} for r in rows]
@@ -60,16 +62,23 @@ def delete_list(conn, list_id):
 
 
 def add_item(conn, list_id, doc_id):
+    """Put the paper of one search result in a list, by its stem and chapter."""
     conn.execute(
-        "INSERT OR IGNORE INTO list_items (list_id, document_id, added_at) VALUES (?, ?, ?)",
-        (list_id, doc_id, time.time()),
+        "INSERT OR IGNORE INTO list_items (list_id, stem, chapter, added_at) "
+        "SELECT ?, stem, IFNULL(chapter, ''), ? FROM documents WHERE id = ?",
+        (list_id, time.time(), doc_id),
     )
     conn.commit()
 
 
 def remove_item(conn, list_id, doc_id):
+    """Take the paper of one search result out of a list."""
+    paper = conn.execute("SELECT stem, IFNULL(chapter, '') FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if paper is None:
+        return
     conn.execute(
-        "DELETE FROM list_items WHERE list_id = ? AND document_id = ?", (list_id, doc_id)
+        "DELETE FROM list_items WHERE list_id = ? AND stem = ? AND chapter = ?",
+        (list_id, paper[0], paper[1]),
     )
     conn.commit()
 
@@ -78,7 +87,7 @@ def list_items(conn, list_id):
     """Return the documents in a list, in the same shape as a search result row."""
     rows = conn.execute(
         "SELECT d.id, d.stem, d.title, d.authors_raw, d.text_path, d.sum_path "
-        "FROM list_items li JOIN documents d ON d.id = li.document_id "
+        f"FROM list_items li JOIN documents d ON {SAME_PAPER} "
         "WHERE li.list_id = ? ORDER BY li.added_at",
         (list_id,),
     ).fetchall()
@@ -106,7 +115,8 @@ def memberships_for(conn, doc_ids):
         return {}
     placeholders = ", ".join("?" * len(doc_ids))
     rows = conn.execute(
-        f"SELECT document_id, list_id FROM list_items WHERE document_id IN ({placeholders})",
+        f"SELECT d.id, li.list_id FROM documents d JOIN list_items li ON {SAME_PAPER} "
+        f"WHERE d.id IN ({placeholders})",
         list(doc_ids),
     ).fetchall()
     out = {}
@@ -119,7 +129,7 @@ def export_stems(conn, list_id):
     """Return the sorted, deduplicated `stem` values of a list's documents."""
     rows = conn.execute(
         "SELECT DISTINCT d.stem FROM list_items li "
-        "JOIN documents d ON d.id = li.document_id "
+        f"JOIN documents d ON {SAME_PAPER} "
         "WHERE li.list_id = ? ORDER BY d.stem",
         (list_id,),
     ).fetchall()

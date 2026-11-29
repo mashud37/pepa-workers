@@ -24,7 +24,7 @@ _ACTIONS = [
     },
     {
         "label": "Smoke test",
-        "hint": "install the newest wheel in a fresh environment and run every command",
+        "hint": "install the newest wheel in a fresh Windows Sandbox and run every command once",
         "run": smoke_cmd.run,
     },
     {
@@ -60,7 +60,7 @@ def _parser():
     bundle = sub.add_parser("bundle", help="Build the wheel from the apps workers.yaml releases")
     bundle.add_argument("--dev", action="store_true", help="include every app as it is in the working tree and mark the version")
     sub.add_parser("check", help="Hold every app against the release gate")
-    sub.add_parser("test", help="Install the newest wheel in a fresh environment and run each command")
+    sub.add_parser("test", help="Install the newest wheel in a fresh Windows Sandbox and run each command once")
     sub.add_parser("try", help="Install the working tree as pip would in a fresh Windows Sandbox and start pepa-console there")
     sub.add_parser("docs", help="Copy the guides and write each app's commands page into docs/")
     sub.add_parser("install", help="Check dependencies and the apps in workers/")

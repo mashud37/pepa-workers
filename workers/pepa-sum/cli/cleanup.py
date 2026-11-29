@@ -1,14 +1,20 @@
-"""Remove failed summaries from output/: sum_*.md files missing the
-structured template, plus their paired para_/quote_ files, so the next
-run retries them.
+"""Remove failed summaries from output/: sum_*.md files holding no brief at all, plus their paired para_/quote_ files, so the next run retries them.
 """
 import config
 from cli import ui
-from documents import has_template
+
+
+def looks_failed(text):
+    """True when a summary file holds no part of a brief: no ## title and no bold field label.
+
+    The labels are not compared with today's template, so a brief written before the template changed is never taken for a failure."""
+    has_title = text.lstrip().startswith("## ") or "\n## " in text
+    has_label = ":**" in text
+    return not has_title and not has_label
 
 
 def _failed(out_dir):
-    """[(base, [paths]), ...] for every sum_ file missing the template, paired
+    """[(base, [paths]), ...] for every sum_ file holding no brief, paired
     with the para_/quote_ files that share its base name."""
     groups = []
     for sum_path in sorted(out_dir.glob("sum_*.md")):
@@ -16,7 +22,7 @@ def _failed(out_dir):
             text = sum_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if has_template(text):
+        if not looks_failed(text):
             continue
         base = sum_path.name[4:]
         paths = [p for p in (sum_path, out_dir / f"para_{base}", out_dir / f"quote_{base}")
@@ -34,7 +40,7 @@ def run(output_dir=None, dry_run=False, force=False):
     ui.step(f"Scanning {out_dir}")
     failed = _failed(out_dir)
     if not failed:
-        ui.ok("no failed outputs: every sum_ has the template")
+        ui.ok("no failed outputs: every sum_ holds a brief")
         return 0
 
     total = len(failed)

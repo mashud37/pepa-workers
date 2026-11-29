@@ -6,7 +6,7 @@ from cli import batches, cleanup, install, settings, show_config, summarize, ui
 _ACTIONS = [
     ("Summarise papers", "read input/, write sum_/para_/quote_ to output/", summarize.run),
     ("Check batches", "batches sent to Anthropic or OpenAI; write the papers of those that ended", batches.run),
-    ("Clean failed outputs", "delete sum_ files missing the template + their pairs", cleanup.run),
+    ("Clean failed outputs", "delete sum_ files holding no brief + their pairs", cleanup.run),
     ("Settings", "backend + paragraph-rundown method", settings.run),
     ("Show config", "backend, model, costs", show_config.run),
     ("Install / setup", "env.yaml, API key, dependency checks", install.run),
