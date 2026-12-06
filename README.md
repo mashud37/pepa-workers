@@ -7,6 +7,8 @@ they need; the judgement and the writing stay with them, and the workers add cap
 and ideation.
 Everything runs on one machine for one person; only language-model and embedding calls leave it.
 
+![pepa-console Library page listing books with how far each has been prepared and summarised](docs/library.png)
+
 ## Layout
 
 ```

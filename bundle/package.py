@@ -7,8 +7,7 @@ from bundle import manifest
 
 PACKAGE_NAME = "pepa_workers"
 ENTRY_POINT = "pepa_workers.launch:main"
-LOGO_PATH = 'src="docs/logo.png"'
-LOGO_URL = 'src="https://raw.githubusercontent.com/mashud37/pepa-workers/master/docs/logo.png"'
+PUBLIC_DOCS = "https://raw.githubusercontent.com/mashud37/pepa-workers/master/docs/"
 CARRIED_FILES = [
     "LICENSE",
     "README.md",
@@ -85,7 +84,7 @@ def write_pyproject(build_folder, names, version):
 
 def prepare(build_folder):
     """Empty the build folder, put the launcher and the carried files in it, and point the
-    README's logo at its public address, since PyPI cannot follow a path inside the repository.
+    README's images at their public address, since PyPI cannot follow a path inside the repository.
 
     Returns:
         the folder the exported apps go into.
@@ -103,7 +102,9 @@ def prepare(build_folder):
         shutil.copy(manifest.ROOT / name, build_folder / name)
     readme = build_folder / "README.md"
     text = readme.read_text(encoding="utf-8")
-    readme.write_text(text.replace(LOGO_PATH, LOGO_URL), encoding="utf-8")
+    text = text.replace('src="docs/', f'src="{PUBLIC_DOCS}')
+    text = text.replace("](docs/", f"]({PUBLIC_DOCS}")
+    readme.write_text(text, encoding="utf-8")
     return apps_folder
 
 
